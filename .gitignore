@@ -1,0 +1,16 @@
+# Build outputs
+build/
+.build/
+.swiftpm/
+DerivedData/
+
+# Internal audit notes
+anti-slop/
+
+# macOS & editor files
+.DS_Store
+*.swp
+*.swo
+*~
+.vscode/
+.idea/

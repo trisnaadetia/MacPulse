@@ -1,0 +1,599 @@
+import Foundation
+import AppKit
+import SwiftUI
+
+if CommandLine.arguments.contains("--self-test") {
+    let start = Date()
+    let disk = DiskMonitorService.fetchDiskSnapshot()
+    let folders = DiskMonitorService.scanTrackedFolders(previousSizes: [:])
+    let mem = MemoryMonitorService.fetchMemorySnapshot()
+    let telemetry = SystemTelemetryService.shared
+    _ = telemetry.sampleCPU()
+    _ = telemetry.sampleNetwork()
+    _ = telemetry.sampleDiskIO()
+    usleep(120_000)
+    let cpu = telemetry.sampleCPU()
+    let net = telemetry.sampleNetwork()
+    let diskIO = telemetry.sampleDiskIO()
+    let procs = telemetry.fetchProcessesWithCPU(limit: 10)
+    let batt = BatteryMonitorService.fetchBatterySnapshot()
+    let ports = DeveloperToolsService.fetchListeningPorts()
+    let explorerHome = StorageExplorerService.scanDirectoryChildren(
+        at: FileManager.default.homeDirectoryForCurrentUser.path,
+        totalBudget: 2.0
+    )
+
+    // Safety guard verification for Move-to-Trash
+    let home = FileManager.default.homeDirectoryForCurrentUser.path
+    let guardRoot = !StorageExplorerService.isSafeToTrash(path: "/")
+    let guardSystem = !StorageExplorerService.isSafeToTrash(path: "/System")
+    let guardHome = !StorageExplorerService.isSafeToTrash(path: home)
+    let guardDesktop = !StorageExplorerService.isSafeToTrash(path: "\(home)/Desktop")
+    let guardLibrary = !StorageExplorerService.isSafeToTrash(path: "\(home)/Library")
+    let guardSafeFile = StorageExplorerService.isSafeToTrash(path: "\(home)/Downloads/sample-installer.dmg")
+    let trashGuardsPassed = guardRoot && guardSystem && guardHome && guardDesktop && guardLibrary && guardSafeFile
+
+    let guardSystemApp = !CleanerService.isSafeAppBundleToTrash(path: "/System/Applications/Safari.app")
+    let guardSelfApp = !CleanerService.isSafeAppBundleToTrash(path: "/Applications/MacPulse.app")
+    let guardUserApp = CleanerService.isSafeAppBundleToTrash(path: "/Applications/DemoUserApp.app")
+    let protectedSystemTrashRejected = !CleanerService.moveCleanupItemToTrashWithFallback(
+        CleanupItem(title: "Safari.app", subtitle: "System", categoryLabel: "Aplikasi", path: "/System/Applications/Safari.app", sizeBytes: 1, modifiedAt: nil, isStale30Days: false, isAppBundle: true, canMoveToTrash: false)
+    ).success
+    let _ = CleanerService.requiresAdminPrivilegeToTrash(path: "/Applications")
+    let appBundleGuardsPassed = guardSystemApp && guardSelfApp && guardUserApp && protectedSystemTrashRejected
+
+    let devCleanup = CleanerService.scanSmartDevCleanup(timeBudget: 2.0)
+    let installedApps = CleanerService.scanInstalledApps(timeBudget: 2.0)
+    let orphanData = CleanerService.scanOrphanedAppData(timeBudget: 2.0)
+    let treemapTiles = StorageTreemapView.layoutTiles(entries: explorerHome, in: CGSize(width: 680, height: 340))
+    let treemapValid = !treemapTiles.isEmpty && treemapTiles.allSatisfy {
+        !$0.rect.width.isNaN && !$0.rect.height.isNaN && $0.rect.width > 0 && $0.rect.height > 0
+    }
+    let menuBarPreviewSample = MainActor.assumeIsolated {
+        let previewVM = MacPulseViewModel.makePreviewInstance(
+            diskSnapshot: disk,
+            folders: folders,
+            memorySnapshot: mem,
+            topProcesses: [],
+            batterySnapshot: batt,
+            tab: .overview
+        )
+        return previewVM.formattedMenuBarTitle()
+    }
+
+    let awake = AwakeService()
+    let awakeActivated = awake.activate(mode: .systemOnly, reason: "MacPulse Self-Test")
+    let awakeWasActive = awake.isActive
+    awake.deactivate()
+    let awakeAfterStop = awake.isActive
+
+    let tempDir = URL(fileURLWithPath: "/tmp/macpulse-selftest-\(UUID().uuidString)", isDirectory: true)
+    let store = HistoryStore(baseDirectory: tempDir)
+    let recorded = store.recordIfNeeded(snapshot: disk, folders: folders, force: true)
+    let loaded = store.loadEntries()
+    let csvExists = FileManager.default.fileExists(atPath: store.csvURL.path)
+
+    let focusStore = FocusHistoryStore(baseDirectory: tempDir)
+    let focusRecs = focusStore.recordSession(label: "Fokus Uji", durationMinutes: 25)
+    let focusLoaded = focusStore.loadSessions()
+
+    let startupAgentGuardPassed = StartupAgentService.isProtectedAgent(label: "com.apple.Finder", plistPath: "/System/Library/LaunchAgents/com.apple.Finder.plist")
+        && StartupAgentService.isProtectedAgent(label: "com.bitcorp.MacPulse", plistPath: "\(home)/Library/LaunchAgents/com.bitcorp.MacPulse.plist")
+        && !StartupAgentService.isProtectedAgent(label: "com.example.useragent", plistPath: "\(home)/Library/LaunchAgents/com.example.useragent.plist")
+
+    let killPortGuardPassed = !DeveloperToolsService.isSafeToKillProcess(pid: 1, processName: "launchd")
+        && !DeveloperToolsService.isSafeToKillProcess(pid: ProcessInfo.processInfo.processIdentifier, processName: "MacPulse")
+        && !DeveloperToolsService.isSafeToKillProcess(pid: 763, processName: "ControlCenter")
+        && DeveloperToolsService.isSafeToKillProcess(pid: 99999, processName: "node")
+
+    let dupTestDir = tempDir.appendingPathComponent("duptest", isDirectory: true)
+    try? FileManager.default.createDirectory(at: dupTestDir, withIntermediateDirectories: true)
+    let dupBytesA = Data(repeating: 0xAB, count: 1_200_000)
+    let dupBytesB = Data(repeating: 0xCD, count: 1_200_000)
+    try? dupBytesA.write(to: dupTestDir.appendingPathComponent("fileA.bin"))
+    try? dupBytesA.write(to: dupTestDir.appendingPathComponent("fileA_copy.bin"))
+    try? dupBytesB.write(to: dupTestDir.appendingPathComponent("fileB.bin"))
+    let dupGroupsTest = DuplicateFinderService.scanDuplicates(roots: [dupTestDir.path], minSizeBytes: 1_000_000, timeBudget: 3.0)
+    let duplicateFinderTestPassed = (dupGroupsTest.count == 1 && dupGroupsTest[0].files.count == 2)
+
+    let snapStore = FolderSnapshotStore(baseDirectory: tempDir)
+    let baseDisk = DiskSnapshot(timestamp: Date().addingTimeInterval(-3600), totalBytes: 245_000_000_000, rawFreeBytes: 35_000_000_000, importantAvailableBytes: 35_000_000_000, usedBytes: 210_000_000_000, purgeableBytes: 0, usedPercent: 85.7, apfsSnapshotCount: 0, apfsSnapshots: [])
+    let nextDisk = DiskSnapshot(timestamp: Date(), totalBytes: 245_000_000_000, rawFreeBytes: 34_800_000_000, importantAvailableBytes: 34_800_000_000, usedBytes: 210_200_000_000, purgeableBytes: 0, usedPercent: 85.8, apfsSnapshotCount: 0, apfsSnapshots: [])
+    let testFolderA = FolderItem(name: "Cache Uji", path: "\(home)/Library/Caches/Test", category: .cache, sizeBytes: 1_000_000_000, deltaBytes: 0, safetyNote: "", isPartialScan: false, subfolders: [])
+    let testFolderB = FolderItem(name: "Cache Uji", path: "\(home)/Library/Caches/Test", category: .cache, sizeBytes: 1_200_000_000, deltaBytes: 200_000_000, safetyNote: "", isPartialScan: false, subfolders: [])
+    let snaps1 = snapStore.recordSnapshot(disk: baseDisk, folders: [testFolderA], force: true)
+    let snaps2 = snapStore.recordSnapshot(disk: nextDisk, folders: [testFolderB], force: true)
+    let snapDiff = (snaps1.count >= 1 && snaps2.count >= 2) ? FolderSnapshotStore.computeDiff(baseline: snaps2[0], current: snaps2[1]) : (netDiskDelta: 0, items: [])
+    let snapshotDiffTestPassed = (snapDiff.netDiskDelta == 200_000_000 && snapDiff.items.first?.deltaBytes == 200_000_000)
+
+    let wifiSelfTest = NetworkInspectorService.fetchWiFiHealth(includePing: false)
+    let procNetSelfTest = NetworkInspectorService.fetchProcessNetworkUsage(limit: 5)
+    let launchAgentsCount = StartupAgentService.scanLaunchAgents().count
+
+    let browserProfiles = BrowserCleanerService.scanBrowsers(timeBudget: 2.0)
+    let browserTestPassed = (browserProfiles.count == BrowserKind.allCases.count)
+
+    let junkGroups = SystemJunkService.scanSystemJunk(timeBudget: 2.0)
+    let systemJunkSafePassed = junkGroups.flatMap(\.items).allSatisfy { StorageExplorerService.isSafeToTrash(path: $0.path) }
+
+    let photoTestDir = tempDir.appendingPathComponent("phototest", isDirectory: true)
+    try? FileManager.default.createDirectory(at: photoTestDir, withIntermediateDirectories: true)
+    func writeSyntheticPhoto(url: URL, darkFlat: Bool) {
+        let w = 160, h = 160
+        guard let cs = CGColorSpace(name: CGColorSpace.sRGB),
+              let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+        if darkFlat {
+            ctx.setFillColor(CGColor(red: 0.04, green: 0.04, blue: 0.05, alpha: 1.0))
+            ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        } else {
+            ctx.setFillColor(CGColor(red: 0.95, green: 0.95, blue: 0.96, alpha: 1.0))
+            ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+            ctx.setFillColor(CGColor(red: 0.12, green: 0.25, blue: 0.65, alpha: 1.0))
+            for y in stride(from: 0, to: h, by: 16) {
+                for x in stride(from: 0, to: w, by: 16) {
+                    if ((x / 16 + y / 16) % 2) == 0 {
+                        ctx.fill(CGRect(x: x, y: y, width: 16, height: 16))
+                    }
+                }
+            }
+        }
+        guard let img = ctx.makeImage() else { return }
+        let rep = NSBitmapImageRep(cgImage: img)
+        // Repeat metadata comment or large TIFF/PNG payload so file size exceeds 20KB threshold cleanly
+        if var png = rep.representation(using: .png, properties: [:]) {
+            if png.count < 24_000 {
+                png.append(Data(repeating: 0, count: 24_000 - png.count))
+            }
+            try? png.write(to: url)
+        }
+    }
+    writeSyntheticPhoto(url: photoTestDir.appendingPathComponent("crisp_1.png"), darkFlat: false)
+    writeSyntheticPhoto(url: photoTestDir.appendingPathComponent("crisp_2.png"), darkFlat: false)
+    writeSyntheticPhoto(url: photoTestDir.appendingPathComponent("dark_flat.png"), darkFlat: true)
+    let photoScanRes = PhotoAnalyzerService.scanPhotos(roots: [photoTestDir.path], timeBudget: 3.0, maxPhotos: 20)
+    let photoAnalyzerTestPassed = (photoScanRes.scannedCount == 3 && !photoScanRes.similarGroups.isEmpty && photoScanRes.qualityIssues.contains(where: { $0.name == "dark_flat.png" }))
+
+    // v3.0 Tests
+    let tBase = Date()
+    let tSnap1 = FolderTreeSnapshot(
+        id: UUID(),
+        timestamp: tBase.addingTimeInterval(-7200),
+        totalUsedBytes: 210_000_000_000,
+        freeBytes: 35_000_000_000,
+        folders: [FolderSizeRecord(name: "Cache Uji", path: "\(home)/Library/Caches/Test", sizeBytes: 1_000_000_000)]
+    )
+    let tSnap2 = FolderTreeSnapshot(
+        id: UUID(),
+        timestamp: tBase.addingTimeInterval(-3600),
+        totalUsedBytes: 210_200_000_000,
+        freeBytes: 34_800_000_000,
+        folders: [FolderSizeRecord(name: "Cache Uji", path: "\(home)/Library/Caches/Test", sizeBytes: 1_200_000_000)]
+    )
+    let tSnap3 = FolderTreeSnapshot(
+        id: UUID(),
+        timestamp: tBase,
+        totalUsedBytes: 210_500_000_000,
+        freeBytes: 34_500_000_000,
+        folders: [FolderSizeRecord(name: "Cache Uji", path: "\(home)/Library/Caches/Test", sizeBytes: 1_500_000_000)]
+    )
+    let timelineRes = FolderSnapshotStore.computeTimeline(snapshots: [tSnap1, tSnap2, tSnap3], windowHours: 24.0)
+    let storageTimelineTestPassed = (timelineRes.netDiskDelta == 500_000_000 && timelineRes.points.count == 3 && timelineRes.culprits.first?.name == "Cache Uji")
+
+    let leakSamples: [Int32: [MemoryWatchdogService.Sample]] = [
+        88123: [
+            MemoryWatchdogService.Sample(timestamp: tBase.addingTimeInterval(-240), memoryBytes: 300_000_000, name: "LeakyApp", isUserApp: true),
+            MemoryWatchdogService.Sample(timestamp: tBase.addingTimeInterval(-180), memoryBytes: 360_000_000, name: "LeakyApp", isUserApp: true),
+            MemoryWatchdogService.Sample(timestamp: tBase.addingTimeInterval(-120), memoryBytes: 425_000_000, name: "LeakyApp", isUserApp: true),
+            MemoryWatchdogService.Sample(timestamp: tBase.addingTimeInterval(-60), memoryBytes: 490_000_000, name: "LeakyApp", isUserApp: true),
+            MemoryWatchdogService.Sample(timestamp: tBase, memoryBytes: 560_000_000, name: "LeakyApp", isUserApp: true)
+        ]
+    ]
+    let leakSuspects = MemoryWatchdogService.analyzeSamples(leakSamples)
+    let freezeSafetyPassed = !MemoryWatchdogService.isSafeToFreeze(pid: 1, processName: "launchd", isUserApp: false)
+        && !MemoryWatchdogService.isSafeToFreeze(pid: 101, processName: "Finder", isUserApp: true)
+        && !MemoryWatchdogService.isSafeToFreeze(pid: ProcessInfo.processInfo.processIdentifier, processName: "MacPulse", isUserApp: true)
+        && MemoryWatchdogService.isSafeToFreeze(pid: 99999, processName: "LeakyApp", isUserApp: true)
+    let memoryWatchdogTestPassed = (leakSuspects.count == 1 && leakSuspects[0].name == "LeakyApp" && freezeSafetyPassed)
+
+    let prevNet: [String: (inBytes: Int64, outBytes: Int64)] = [
+        "777-cloudd": (inBytes: 1_000_000, outBytes: 1_000_000)
+    ]
+    let currNet = [
+        ProcessNetworkUsageItem(pid: 777, processName: "cloudd", bytesIn: 1_200_000, bytesOut: 3_000_000)
+    ]
+    let computedNet = NetworkInspectorService.computeProcessRates(previous: prevNet, current: currNet, elapsedSeconds: 2.0, frontmostPID: 123, hotspotMode: true)
+    let liveNetworkRadarTestPassed = (computedNet.count == 1 && computedNet[0].uploadBytesPerSec >= 999_000 && computedNet[0].isSuspiciousBackground)
+
+    let notchHUDGeometryTestPassed = MainActor.assumeIsolated {
+        let frameNoNotch = NotchHUDController.computePanelFrame(screenFrame: CGRect(x: 0, y: 0, width: 1440, height: 900), panelSize: CGSize(width: 504, height: 134), hasNotch: false)
+        let frameWithNotch = NotchHUDController.computePanelFrame(screenFrame: CGRect(x: 0, y: 0, width: 1512, height: 982), panelSize: CGSize(width: 504, height: 146), hasNotch: true)
+        let leakLabel = NotchHUDView.formatLeakBadgeText(name: "Code Helper (Renderer)", rateMBPerMinute: 28.4)
+        return abs(frameNoNotch.midX - 720) < 1.0 && frameWithNotch.maxY == 982.0 && leakLabel.contains("+28 MB/m")
+    }
+
+    let meetingSettings = MacPulseSettings()
+    let ctxMeeting = SmartContextService.detectContextProfile(
+        runningAppNames: ["zoom.us", "Safari"],
+        processes: [],
+        battery: nil,
+        memory: nil,
+        settings: meetingSettings
+    )
+    let ctxCoding = SmartContextService.detectContextProfile(
+        runningAppNames: ["Xcode", "Terminal"],
+        processes: [],
+        battery: nil,
+        memory: nil,
+        settings: meetingSettings
+    )
+    let lowBatt = BatterySnapshot(
+        timestamp: tBase, isAvailable: true, chargePercent: 18, isCharging: false, isPluggedIn: false, isFullyCharged: false,
+        watts: -18.0, voltageVolts: 11.4, amperageMA: -1500, cycleCount: 120, healthPercent: 98,
+        designCapacityMah: 5000, maxCapacityMah: 4900, currentCapacityMah: 900,
+        temperatureCelsius: 33.0, timeRemainingMinutes: 45, adapterWatts: nil, powerSourceName: "Battery Power"
+    )
+    let ctxBattery = SmartContextService.detectContextProfile(runningAppNames: ["Xcode"], processes: [], battery: lowBatt, memory: nil, settings: meetingSettings)
+    let drainProcs = [
+        ProcessMemoryItem(pid: 3001, name: "Google Chrome", bundleIdentifier: "com.google.Chrome", memoryBytes: 1_200_000_000, isUserApp: true, cpuPercent: 55.0)
+    ]
+    let drainItems = SmartContextService.estimateProcessBatteryDrains(battery: lowBatt, processes: drainProcs, totalCPUPercent: 65.0)
+    let smartContextBatteryTestPassed = (ctxMeeting.activeProfile == .meeting && ctxCoding.activeProfile == .coding && ctxBattery.activeProfile == .batterySaver && drainItems.first?.estimatedWatts ?? 0 > 1.0)
+    let contextAwakeNoConflictPassed = MainActor.assumeIsolated {
+        MacPulseViewModel.verifyNoContextAwakeConflict()
+    }
+
+    let parallelJSON = """
+    {"dl_throughput":150000000,"ul_throughput":45000000,"responsiveness":1120,"base_rtt":11.4,"interface_name":"en0","dl_flows":12,"ul_flows":8}
+    """.data(using: .utf8)!
+    let seqJSON = """
+    {"dl_throughput":120000000,"ul_throughput":36000000,"dl_responsiveness":600,"ul_responsiveness":400,"interface_name":"en0"}
+    """.data(using: .utf8)!
+    let parsedParallel = NetworkInspectorService.parseNetworkQualityJSON(parallelJSON, modeLabel: "Paralel")
+    let parsedSeq = NetworkInspectorService.parseNetworkQualityJSON(seqJSON, modeLabel: "Berurutan")
+    let speedStore = SpeedTestHistoryStore(baseDirectory: tempDir)
+    if let p = parsedParallel { _ = speedStore.recordResult(p) }
+    let speedReloaded = speedStore.loadHistory()
+    let speedTestParserTestPassed = (parsedParallel?.downloadMbps == 150.0 && parsedParallel?.responsivenessRPM == 1120 && parsedSeq?.responsivenessRPM == 500 && speedReloaded.count == 1)
+
+    try? FileManager.default.removeItem(at: tempDir)
+
+    let elapsed = Date().timeIntervalSince(start)
+
+    print("=== MacPulse v3.1 Self-Test Report ===")
+    print(String(format: "Duration: %.2fs", elapsed))
+    print("--- Storage & Explorer ---")
+    print("Total: \(ByteFormatting.format(disk.totalBytes)), Used: \(ByteFormatting.format(disk.usedBytes)) (\(String(format: "%.2f%%", disk.usedPercent))), Free: \(ByteFormatting.format(disk.rawFreeBytes)), Snapshots: \(disk.apfsSnapshotCount), Folders: \(folders.count), HomeExplorerItems: \(explorerHome.count)")
+    print("TrashSafetyGuardsPassed: \(trashGuardsPassed)")
+    print("AppBundleTrashGuardsPassed: \(appBundleGuardsPassed)")
+    print("StartupAgentGuardPassed: \(startupAgentGuardPassed) (scanned=\(launchAgentsCount))")
+    print("DuplicateFinderTestPassed: \(duplicateFinderTestPassed)")
+    print("SnapshotDiffTestPassed: \(snapshotDiffTestPassed)")
+    print("KillPortGuardPassed: \(killPortGuardPassed)")
+    print("BrowserCleanerTestPassed: \(browserTestPassed) (profiles=\(browserProfiles.count))")
+    print("SystemJunkSafePassed: \(systemJunkSafePassed) (groups=\(junkGroups.count))")
+    print("PhotoAnalyzerTestPassed: \(photoAnalyzerTestPassed) (similar=\(photoScanRes.similarGroups.count), issues=\(photoScanRes.qualityIssues.count))")
+    print("StorageTimelineTestPassed: \(storageTimelineTestPassed) (points=\(timelineRes.points.count))")
+    print("MemoryWatchdogTestPassed: \(memoryWatchdogTestPassed) (suspects=\(leakSuspects.count))")
+    print("LiveNetworkRadarTestPassed: \(liveNetworkRadarTestPassed)")
+    print("NotchHUDGeometryTestPassed: \(notchHUDGeometryTestPassed)")
+    print("SmartContextBatteryTestPassed: \(smartContextBatteryTestPassed)")
+    print("ContextAwakeNoConflictPassed: \(contextAwakeNoConflictPassed)")
+    print("SpeedTestParserTestPassed: \(speedTestParserTestPassed)")
+    print("TreemapLayoutValid: \(treemapValid) (tiles: \(treemapTiles.count))")
+    print("CleanerScans: dev=\(devCleanup.count), apps=\(installedApps.count), orphans=\(orphanData.count)")
+    print("MenuBarTitleSample: \(menuBarPreviewSample)")
+    print("--- Telemetry & Processes ---")
+    print(String(format: "CPU: %.1f%% (%d cores, load %.2f), RAM: %@ / %@, Swap: %@, Net: %@ down / %@ up, DiskIO: %@ r / %@ w, Procs: %d",
+                 cpu.totalPercent, cpu.coreCount, cpu.loadAverage1m,
+                 ByteFormatting.format(mem.usedBytes), ByteFormatting.format(mem.totalBytes),
+                 ByteFormatting.format(mem.swapUsedBytes),
+                 ByteFormatting.formatBytesPerSec(net.downloadBytesPerSec), ByteFormatting.formatBytesPerSec(net.uploadBytesPerSec),
+                 ByteFormatting.formatBytesPerSec(diskIO.readBytesPerSec), ByteFormatting.formatBytesPerSec(diskIO.writeBytesPerSec),
+                 procs.count))
+    print("WiFiQuality: \(wifiSelfTest.qualityLabel) (\(wifiSelfTest.interfaceName)), ProcessNetItems: \(procNetSelfTest.count)")
+    print("--- Developer ---")
+    print("ListeningPorts: \(ports.count) (dev: \(ports.filter(\.isCommonDevPort).count))")
+    print("--- Battery ---")
+    if batt.isAvailable {
+        print("Charge: \(batt.chargePercent)%, Watts: \(ByteFormatting.formatWatts(batt.watts)), Health: \(batt.healthPercent)%")
+    } else {
+        print("Battery telemetry unavailable in current sandbox (handled gracefully).")
+    }
+    print("--- Awake & Stores ---")
+    print("IOPMAssertion create=\(awakeActivated) active=\(awakeWasActive) released=\(!awakeAfterStop)")
+    print("History recorded=\(recorded.count) reloaded=\(loaded.count) csv=\(csvExists)")
+    print("Focus recorded=\(focusRecs.count) reloaded=\(focusLoaded.count)")
+    if !trashGuardsPassed || !appBundleGuardsPassed || !startupAgentGuardPassed || !killPortGuardPassed || !duplicateFinderTestPassed || !snapshotDiffTestPassed || !browserTestPassed || !systemJunkSafePassed || !photoAnalyzerTestPassed || !storageTimelineTestPassed || !memoryWatchdogTestPassed || !liveNetworkRadarTestPassed || !notchHUDGeometryTestPassed || !smartContextBatteryTestPassed || !contextAwakeNoConflictPassed || !speedTestParserTestPassed {
+        exit(2)
+    }
+    exit(0)
+}
+
+if let idx = CommandLine.arguments.firstIndex(of: "--render-preview") {
+    let outDirPath = (idx + 1 < CommandLine.arguments.count)
+        ? CommandLine.arguments[idx + 1]
+        : "/tmp/macpulse-preview"
+    let outDir = URL(fileURLWithPath: outDirPath, isDirectory: true)
+    try? FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
+
+    let disk = DiskMonitorService.fetchDiskSnapshot()
+    let folders = DiskMonitorService.scanTrackedFolders(previousSizes: [:])
+    let mem = MemoryMonitorService.fetchMemorySnapshot()
+    let procs = MemoryMonitorService.fetchTopMemoryProcesses(limit: 8)
+    let batt = BatteryMonitorService.fetchBatterySnapshot()
+
+    MainActor.assumeIsolated {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+
+        let specs: [(filename: String, tab: MainTab, dark: Bool)] = [
+            ("tab1_ringkasan_dark.png", .overview, true),
+            ("tab1_ringkasan_light.png", .overview, false),
+            ("tab2_storage_dark.png", .storage, true),
+            ("tab3_ram_dark.png", .memory, true),
+            ("tab4_baterai_dark.png", .battery, true),
+            ("tab5_awake_dark.png", .awake, true)
+        ]
+
+        for spec in specs {
+            let vm = MacPulseViewModel.makePreviewInstance(
+                diskSnapshot: disk,
+                folders: folders,
+                memorySnapshot: mem,
+                topProcesses: procs,
+                batterySnapshot: batt,
+                tab: spec.tab
+            )
+            let rootView = PopoverView(
+                viewModel: vm,
+                isPreviewMode: true,
+                previewDarkAppearance: spec.dark
+            )
+            .environment(\.colorScheme, spec.dark ? .dark : .light)
+
+            let size = NSSize(width: 440, height: 610)
+            let hosting = NSHostingView(rootView: rootView)
+            hosting.frame = NSRect(origin: .zero, size: size)
+            hosting.appearance = NSAppearance(named: spec.dark ? .darkAqua : .aqua)
+
+            let window = NSWindow(
+                contentRect: NSRect(origin: .zero, size: size),
+                styleMask: [.borderless],
+                backing: .buffered,
+                defer: false
+            )
+            window.appearance = NSAppearance(named: spec.dark ? .darkAqua : .aqua)
+            window.contentView = hosting
+            hosting.layoutSubtreeIfNeeded()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.08))
+            hosting.layoutSubtreeIfNeeded()
+
+            guard let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else {
+                exit(1)
+            }
+            hosting.cacheDisplay(in: hosting.bounds, to: rep)
+            guard let pngData = rep.representation(using: .png, properties: [:]) else {
+                exit(1)
+            }
+            let fileURL = outDir.appendingPathComponent(spec.filename)
+            try? pngData.write(to: fileURL)
+            print("Rendered: \(fileURL.path)")
+        }
+    }
+    exit(0)
+}
+
+if let idx = CommandLine.arguments.firstIndex(of: "--render-desktop-preview") {
+    let outDirPath = (idx + 1 < CommandLine.arguments.count)
+        ? CommandLine.arguments[idx + 1]
+        : "/tmp/macpulse-desktop-preview"
+    let outDir = URL(fileURLWithPath: outDirPath, isDirectory: true)
+    try? FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
+
+    let disk = DiskMonitorService.fetchDiskSnapshot()
+    let folders = DiskMonitorService.scanTrackedFolders(previousSizes: [:])
+    let mem = MemoryMonitorService.fetchMemorySnapshot()
+    let telemetry = SystemTelemetryService.shared
+    _ = telemetry.sampleCPU()
+    _ = telemetry.sampleNetwork()
+    _ = telemetry.sampleDiskIO()
+    usleep(100_000)
+    let cpu = telemetry.sampleCPU()
+    let net = telemetry.sampleNetwork()
+    let diskIO = telemetry.sampleDiskIO()
+    let procs = telemetry.fetchProcessesWithCPU(limit: 20)
+    let batt = BatteryMonitorService.fetchBatterySnapshot()
+    let ports = DeveloperToolsService.fetchListeningPorts()
+
+    MainActor.assumeIsolated {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+
+        let specs: [(filename: String, tab: DesktopTab, subTab: DesktopStorageSubTab, viewMode: ExplorerViewMode, cleanerTab: CleanerSubTab, dark: Bool)] = [
+            ("desktop_1_ringkasan_dark.png", .overview, .explorer, .list, .devCleanup, true),
+            ("desktop_1_ringkasan_light.png", .overview, .explorer, .list, .devCleanup, false),
+            ("desktop_2_storage_explorer_dark.png", .storage, .explorer, .list, .devCleanup, true),
+            ("desktop_3_telemetry_dark.png", .telemetry, .explorer, .list, .devCleanup, true),
+            ("desktop_4_developer_dark.png", .developer, .explorer, .list, .devCleanup, true),
+            ("desktop_5_baterai_dark.png", .battery, .explorer, .list, .devCleanup, true),
+            ("desktop_6_fokus_awake_dark.png", .focus, .explorer, .list, .devCleanup, true),
+            ("desktop_7_pembersih_dark.png", .cleaner, .explorer, .list, .devCleanup, true),
+            ("desktop_8_treemap_light.png", .storage, .explorer, .treemap, .devCleanup, false),
+            ("desktop_9_pengaturan_light.png", .settings, .explorer, .list, .devCleanup, false),
+            ("desktop_10_startup_agents_light.png", .startupAgents, .explorer, .list, .devCleanup, false),
+            ("desktop_11_duplicates_dark.png", .cleaner, .explorer, .list, .duplicates, true),
+            ("desktop_12_smart_clean_light.png", .cleaner, .explorer, .list, .smartClean, false),
+            ("desktop_13_browser_cleaner_dark.png", .cleaner, .explorer, .list, .browser, true),
+            ("desktop_14_photo_finder_light.png", .cleaner, .explorer, .list, .photos, false),
+            ("desktop_15_storage_timeline_light.png", .storage, .history, .list, .devCleanup, false),
+            ("desktop_16_telemetry_v3_dark.png", .telemetry, .explorer, .list, .devCleanup, true),
+            ("desktop_17_battery_drain_light.png", .battery, .explorer, .list, .devCleanup, false),
+            ("desktop_18_context_profile_dark.png", .focus, .explorer, .list, .devCleanup, true)
+        ]
+
+        for spec in specs {
+            let vm = MacPulseViewModel.makeDesktopPreviewInstance(
+                diskSnapshot: disk,
+                folders: folders,
+                memorySnapshot: mem,
+                topProcesses: procs,
+                batterySnapshot: batt,
+                cpuSnapshot: cpu,
+                networkSnapshot: net,
+                diskIOSnapshot: diskIO,
+                listeningPorts: ports,
+                tab: spec.tab,
+                storageSubTab: spec.subTab,
+                explorerViewMode: spec.viewMode,
+                cleanerSubTab: spec.cleanerTab
+            )
+            let rootView = DesktopDashboardView(
+                viewModel: vm,
+                isPreviewMode: true,
+                previewDarkAppearance: spec.dark
+            )
+            .environment(\.colorScheme, spec.dark ? .dark : .light)
+
+            let size = NSSize(width: 1140, height: 740)
+            let hosting = NSHostingView(rootView: rootView)
+            hosting.frame = NSRect(origin: .zero, size: size)
+            hosting.appearance = NSAppearance(named: spec.dark ? .darkAqua : .aqua)
+
+            let window = NSWindow(
+                contentRect: NSRect(origin: .zero, size: size),
+                styleMask: [.borderless],
+                backing: .buffered,
+                defer: false
+            )
+            window.appearance = NSAppearance(named: spec.dark ? .darkAqua : .aqua)
+            window.contentView = hosting
+            hosting.layoutSubtreeIfNeeded()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.08))
+            hosting.layoutSubtreeIfNeeded()
+
+            guard let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else {
+                fputs("Failed to allocate desktop bitmapImageRep for \(spec.filename)\n", stderr)
+                exit(1)
+            }
+            hosting.cacheDisplay(in: hosting.bounds, to: rep)
+
+            guard let pngData = rep.representation(using: .png, properties: [:]) else {
+                fputs("Failed to encode PNG for \(spec.filename)\n", stderr)
+                exit(1)
+            }
+            let fileURL = outDir.appendingPathComponent(spec.filename)
+            do {
+                try pngData.write(to: fileURL)
+                print("Rendered Desktop: \(fileURL.path)")
+            } catch {
+                fputs("Failed to write \(fileURL.path): \(error)\n", stderr)
+                exit(1)
+            }
+        }
+
+        // Render standalone Notch Hover HUD preview (expanded)
+        let hudVM = MacPulseViewModel.makeDesktopPreviewInstance(
+            diskSnapshot: disk,
+            folders: folders,
+            memorySnapshot: mem,
+            topProcesses: procs,
+            batterySnapshot: batt,
+            cpuSnapshot: cpu,
+            networkSnapshot: net,
+            diskIOSnapshot: diskIO,
+            listeningPorts: ports,
+            tab: .overview
+        )
+        let hudCanvas = ZStack {
+            LinearGradient(
+                colors: [
+                    Color(red: 0.78, green: 0.82, blue: 0.88),
+                    Color(red: 0.68, green: 0.74, blue: 0.82)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            NotchHUDView(
+                viewModel: hudVM,
+                isExpanded: true,
+                isDockedToNotch: false,
+                onOpenDesktop: {},
+                onOpenSmartClean: {},
+                onOpenTelemetry: {}
+            )
+        }
+        .frame(width: 560, height: 196)
+        .environment(\.colorScheme, .dark)
+
+        let hudHosting = NSHostingView(rootView: hudCanvas)
+        hudHosting.frame = NSRect(origin: .zero, size: NSSize(width: 560, height: 196))
+        hudHosting.appearance = NSAppearance(named: .darkAqua)
+        let hudWindow = NSWindow(
+            contentRect: NSRect(origin: .zero, size: NSSize(width: 560, height: 196)),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        hudWindow.appearance = NSAppearance(named: .darkAqua)
+        hudWindow.contentView = hudHosting
+        hudHosting.layoutSubtreeIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.08))
+        hudHosting.layoutSubtreeIfNeeded()
+
+        if let hudRep = hudHosting.bitmapImageRepForCachingDisplay(in: hudHosting.bounds) {
+            hudHosting.cacheDisplay(in: hudHosting.bounds, to: hudRep)
+            if let hudPNG = hudRep.representation(using: .png, properties: [:]) {
+                let hudURL = outDir.appendingPathComponent("desktop_19_notch_hud_dark.png")
+                try? hudPNG.write(to: hudURL)
+                print("Rendered Desktop: \(hudURL.path)")
+            }
+        }
+
+        let speedSpecs: [(filename: String, dark: Bool)] = [
+            ("desktop_20_speedtest_light.png", false),
+            ("desktop_21_speedtest_dark.png", true)
+        ]
+        for sSpec in speedSpecs {
+            let speedCanvas = ZStack {
+                MacPulseTheme.canvas
+                SpeedTestCard(viewModel: hudVM)
+                    .padding(18)
+            }
+            .frame(width: 880, height: 360)
+            .environment(\.colorScheme, sSpec.dark ? .dark : .light)
+
+            let speedHosting = NSHostingView(rootView: speedCanvas)
+            speedHosting.frame = NSRect(origin: .zero, size: NSSize(width: 880, height: 360))
+            speedHosting.appearance = NSAppearance(named: sSpec.dark ? .darkAqua : .aqua)
+            let speedWindow = NSWindow(
+                contentRect: NSRect(origin: .zero, size: NSSize(width: 880, height: 360)),
+                styleMask: [.borderless],
+                backing: .buffered,
+                defer: false
+            )
+            speedWindow.appearance = NSAppearance(named: sSpec.dark ? .darkAqua : .aqua)
+            speedWindow.contentView = speedHosting
+            speedHosting.layoutSubtreeIfNeeded()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.08))
+            speedHosting.layoutSubtreeIfNeeded()
+
+            if let sRep = speedHosting.bitmapImageRepForCachingDisplay(in: speedHosting.bounds) {
+                speedHosting.cacheDisplay(in: speedHosting.bounds, to: sRep)
+                if let sPNG = sRep.representation(using: .png, properties: [:]) {
+                    let sURL = outDir.appendingPathComponent(sSpec.filename)
+                    try? sPNG.write(to: sURL)
+                    print("Rendered Desktop: \(sURL.path)")
+                }
+            }
+        }
+    }
+    exit(0)
+}
+
+MainActor.assumeIsolated {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+    let delegate = AppDelegate()
+    app.delegate = delegate
+    app.run()
+}
