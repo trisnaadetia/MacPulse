@@ -169,6 +169,10 @@ final class MacPulseViewModel: ObservableObject {
     @Published var settings: MacPulseSettings {
         didSet {
             guard !isPreviewMode else { return }
+            let expectedIconOnly = (settings.menuBarLayoutStyle == .iconOnly)
+            if settings.menuBarIconOnly != expectedIconOnly {
+                settings.menuBarIconOnly = expectedIconOnly
+            }
             settings.save()
             if oldValue.folderScanIntervalMinutes != settings.folderScanIntervalMinutes {
                 restartFolderTimer()
@@ -334,6 +338,15 @@ final class MacPulseViewModel: ObservableObject {
         vm.lastFolderScan = now
         vm.lastLivePoll = now
         vm.selectedTab = tab
+        if tab == .overview {
+            vm.smartContextState = SmartContextState(
+                activeProfile: .batterySaver,
+                isManualOverride: false,
+                triggerReason: "Baterai 24% (tidak dicas): profil Hemat Daya aktif.",
+                recommendedAwakeMode: nil,
+                suppressNonCriticalAlerts: false
+            )
+        }
         if tab == .awake {
             vm.isAwakeActive = true
             vm.awakeRemainingSeconds = 2415
@@ -958,10 +971,12 @@ final class MacPulseViewModel: ObservableObject {
     }
 
     var liveHealthSummaryText: String {
-        let s = liveHealthScore
-        if s >= 85 { return "Optimal" }
-        if s >= 65 { return "Perlu Perhatian" }
-        return "Perlu Tindakan"
+        switch overallHealth {
+        case .critical: return "Perlu Tindakan"
+        case .warning: return "Perlu Perhatian"
+        case .healthy:
+            return liveHealthScore >= 85 ? "Optimal" : "Cukup Baik"
+        }
     }
 
     // MARK: - Monitoring Lifecycle
@@ -1683,51 +1698,100 @@ final class MacPulseViewModel: ObservableObject {
 
     // MARK: - Menu Bar Custom Formatter
 
-    func formattedMenuBarTitle() -> String {
-        if settings.menuBarIconOnly {
-            return ""
+    private func compactSSDText(_ bytes: Int64) -> String {
+        let clamped = max(0, bytes)
+        let gb = Double(clamped) / 1_000_000_000.0
+        if gb < 1.0 {
+            let mb = Int(round(Double(clamped) / 1_000_000.0))
+            return "\(mb)M"
+        } else if gb < 100.0 {
+            return String(format: "%.1fG", gb)
+        } else {
+            return String(format: "%.0fG", gb)
+        }
+    }
+
+    private func compactNetText(_ bytesPerSec: Double) -> String {
+        let val = max(0.0, bytesPerSec)
+        if val >= 1_000_000.0 {
+            return String(format: "%.1fM", val / 1_000_000.0)
+        } else if val >= 1_000.0 {
+            return String(format: "%.0fK", val / 1_000.0)
+        } else {
+            return "0K"
+        }
+    }
+
+    func menuBarMetricItems() -> [MenuBarMetricItem] {
+        if settings.menuBarLayoutStyle == .iconOnly || settings.menuBarIconOnly {
+            return []
         }
 
-        let ssdStr = diskSnapshot.map { ByteFormatting.format($0.rawFreeBytes) } ?? "..."
-        let ramStr = memorySnapshot.map { String(format: "%.0f%%", $0.usedPercent) } ?? "..."
-        let cpuStr = cpuSnapshot.map { String(format: "%.0f%%", $0.totalPercent) } ?? "..."
-        let wattStr: String = {
-            guard let batt = batterySnapshot, batt.isAvailable else { return "AC" }
-            return String(format: "%.1fW", abs(batt.watts))
-        }()
-        let netStr: String = {
-            guard let net = networkSnapshot else { return "0B/s" }
-            let total = net.downloadBytesPerSec + net.uploadBytesPerSec
-            return ByteFormatting.formatBytesPerSec(total)
-        }()
+        var items: [MenuBarMetricItem] = []
 
-        var parts: [String] = []
         if isFocusRunning {
-            parts.append("Fokus \(ByteFormatting.formatDuration(seconds: focusRemainingSeconds))")
+            items.append(
+                MenuBarMetricItem(
+                    label: "FOKUS",
+                    value: ByteFormatting.formatDuration(seconds: focusRemainingSeconds),
+                    level: .healthy,
+                    isAccent: true
+                )
+            )
         } else if isAwakeActive {
-            parts.append("Awake")
+            items.append(
+                MenuBarMetricItem(
+                    label: "AWAKE",
+                    value: "ON",
+                    level: .healthy,
+                    isAccent: true
+                )
+            )
         }
 
         if settings.menuBarShowSSD {
-            parts.append("SSD \(ssdStr)")
-        }
-        if settings.menuBarShowRAM {
-            parts.append("RAM \(ramStr)")
-        }
-        if settings.menuBarShowCPU {
-            parts.append("CPU \(cpuStr)")
-        }
-        if settings.menuBarShowWatt {
-            parts.append(wattStr)
-        }
-        if settings.menuBarShowNetwork {
-            parts.append(netStr)
+            let ssdVal = diskSnapshot.map { compactSSDText($0.rawFreeBytes) } ?? "..."
+            let ssdLevel = diskSnapshot?.healthLevel(settings: settings) ?? .healthy
+            items.append(MenuBarMetricItem(label: "SSD", value: ssdVal, level: ssdLevel, isAccent: false))
         }
 
-        if parts.isEmpty {
+        if settings.menuBarShowRAM {
+            let ramVal = memorySnapshot.map { "\(Int(round($0.usedPercent)))%" } ?? "..."
+            let ramLevel = memorySnapshot?.healthLevel(settings: settings) ?? .healthy
+            items.append(MenuBarMetricItem(label: "RAM", value: ramVal, level: ramLevel, isAccent: false))
+        }
+
+        if settings.menuBarShowCPU {
+            let cpuPct = cpuSnapshot?.totalPercent ?? 0
+            let cpuVal = cpuSnapshot.map { "\(Int(round($0.totalPercent)))%" } ?? "..."
+            let cpuLevel: HealthLevel = cpuPct >= 85 ? .critical : (cpuPct >= 65 ? .warning : .healthy)
+            items.append(MenuBarMetricItem(label: "CPU", value: cpuVal, level: cpuLevel, isAccent: false))
+        }
+
+        if settings.menuBarShowWatt {
+            let wattVal: String
+            if let batt = batterySnapshot, batt.isAvailable {
+                wattVal = "\(Int(round(abs(batt.watts))))W"
+            } else {
+                wattVal = "AC"
+            }
+            items.append(MenuBarMetricItem(label: "DAYA", value: wattVal, level: .healthy, isAccent: false))
+        }
+
+        if settings.menuBarShowNetwork {
+            let total = networkSnapshot.map { $0.downloadBytesPerSec + $0.uploadBytesPerSec } ?? 0
+            items.append(MenuBarMetricItem(label: "NET", value: compactNetText(total), level: .healthy, isAccent: false))
+        }
+
+        return items
+    }
+
+    func formattedMenuBarTitle() -> String {
+        let items = menuBarMetricItems()
+        if items.isEmpty {
             return ""
         }
-        return " " + parts.joined(separator: " · ")
+        return " " + items.map { "\($0.label) \($0.value)" }.joined(separator: " · ")
     }
 
     // MARK: - Pembersih & App Uninstaller

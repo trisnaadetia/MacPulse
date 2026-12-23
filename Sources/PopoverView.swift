@@ -82,22 +82,27 @@ struct PopoverView: View {
 
     private var topHeader: some View {
         let level = viewModel.overallHealth
+        let hasContextPill = viewModel.smartContextState.activeProfile != .normal
+        let hasAwakePill = !hasContextPill && viewModel.isAwakeActive
 
-        return HStack(spacing: 9) {
-            MacPulseBrandMark(size: 32)
+        return HStack(spacing: 10) {
+            MacPulseBrandMark(size: 34)
 
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 5) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
                     Text("MacPulse")
                         .font(.system(size: 14, weight: .bold))
                         .foregroundColor(MacPulseTheme.textPrimary)
+                        .lineLimit(1)
 
-                    HStack(spacing: 3.5) {
+                    HStack(spacing: 3) {
                         Image(systemName: level == .healthy ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                            .font(.system(size: 9, weight: .semibold))
+                            .font(.system(size: 8.5, weight: .semibold))
                         Text(level.label)
                             .font(.system(size: 9.5, weight: .semibold))
                     }
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(
@@ -106,56 +111,70 @@ struct PopoverView: View {
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: MacPulseTheme.Radius.badge, style: .continuous)
-                            .strokeBorder(level.strokeColor.opacity(0.26), lineWidth: 0.7)
+                            .strokeBorder(level.strokeColor.opacity(0.28), lineWidth: 0.7)
                     )
                     .foregroundColor(level.onSoftColor)
+                }
 
-                    if viewModel.smartContextState.activeProfile != .normal {
+                HStack(spacing: 5) {
+                    if let mem = viewModel.memorySnapshot, let disk = viewModel.diskSnapshot {
+                        let hwText = (hasContextPill || hasAwakePill)
+                            ? "\(ByteFormatting.formatGBCompact(mem.totalBytes)) · \(ByteFormatting.formatGBCompact(disk.totalBytes))"
+                            : "RAM \(ByteFormatting.formatGBCompact(mem.totalBytes)) · SSD \(ByteFormatting.formatGBCompact(disk.totalBytes))"
+                        Text(hwText)
+                            .font(.system(size: 10, weight: .medium).monospacedDigit())
+                            .foregroundColor(MacPulseTheme.textSecondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                    } else {
+                        Text("Memeriksa telemetri...")
+                            .font(.system(size: 10))
+                            .foregroundColor(MacPulseTheme.textSecondary)
+                            .lineLimit(1)
+                    }
+
+                    if hasContextPill {
                         HStack(spacing: 2.5) {
                             Image(systemName: viewModel.smartContextState.activeProfile.systemImage)
-                                .font(.system(size: 8.5, weight: .semibold))
+                                .font(.system(size: 8, weight: .semibold))
                             Text(viewModel.smartContextState.activeProfile.rawValue)
-                                .font(.system(size: 9, weight: .semibold))
+                                .font(.system(size: 8.5, weight: .semibold))
                         }
-                        .padding(.horizontal, 5.5)
-                        .padding(.vertical, 2)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1.5)
                         .background(
-                            RoundedRectangle(cornerRadius: MacPulseTheme.Radius.badge, style: .continuous)
-                                .fill(MacPulseTheme.accentSoftFill)
+                            Capsule().fill(MacPulseTheme.accentSoftFill)
+                        )
+                        .overlay(
+                            Capsule().strokeBorder(MacPulseTheme.accentStroke.opacity(0.22), lineWidth: 0.6)
                         )
                         .foregroundColor(MacPulseTheme.accentOnSoft)
-                    } else if viewModel.isAwakeActive {
-                        HStack(spacing: 3) {
+                    } else if hasAwakePill {
+                        HStack(spacing: 2.5) {
                             Image(systemName: "cup.and.saucer.fill")
-                                .font(.system(size: 8.5))
+                                .font(.system(size: 8))
                             if let rem = viewModel.awakeRemainingSeconds {
                                 Text(ByteFormatting.formatDuration(seconds: rem))
-                                    .font(.system(size: 9.5, weight: .semibold).monospacedDigit())
+                                    .font(.system(size: 8.5, weight: .semibold).monospacedDigit())
                             } else {
-                                Text("Aktif")
-                                    .font(.system(size: 9.5, weight: .semibold))
+                                Text("Awake")
+                                    .font(.system(size: 8.5, weight: .semibold))
                             }
                         }
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                         .padding(.horizontal, 5)
-                        .padding(.vertical, 2)
+                        .padding(.vertical, 1.5)
                         .background(
-                            RoundedRectangle(cornerRadius: MacPulseTheme.Radius.badge, style: .continuous)
-                                .fill(MacPulseTheme.accentSoftFill)
+                            Capsule().fill(MacPulseTheme.accentSoftFill)
+                        )
+                        .overlay(
+                            Capsule().strokeBorder(MacPulseTheme.accentStroke.opacity(0.22), lineWidth: 0.6)
                         )
                         .foregroundColor(MacPulseTheme.accentOnSoft)
                     }
-                }
-
-                if let mem = viewModel.memorySnapshot, let disk = viewModel.diskSnapshot {
-                    Text("RAM \(ByteFormatting.formatGBCompact(mem.totalBytes)) · SSD \(ByteFormatting.formatGBCompact(disk.totalBytes))")
-                        .font(.system(size: 10.5))
-                        .foregroundColor(MacPulseTheme.textSecondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                } else {
-                    Text("Memeriksa telemetri MacBook...")
-                        .font(.system(size: 10.5))
-                        .foregroundColor(MacPulseTheme.textSecondary)
                 }
             }
 
@@ -171,14 +190,16 @@ struct PopoverView: View {
                         Text("Desktop")
                             .font(.system(size: 10.5, weight: .semibold))
                     }
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                     .padding(.horizontal, 10)
                     .frame(height: 28)
                     .background(
-                        RoundedRectangle(cornerRadius: MacPulseTheme.Radius.control, style: .continuous)
+                        RoundedRectangle(cornerRadius: 8.5, style: .continuous)
                             .fill(MacPulseTheme.accentSoftFill)
                     )
                     .overlay(
-                        RoundedRectangle(cornerRadius: MacPulseTheme.Radius.control, style: .continuous)
+                        RoundedRectangle(cornerRadius: 8.5, style: .continuous)
                             .strokeBorder(MacPulseTheme.accentStroke.opacity(0.30), lineWidth: 0.85)
                     )
                     .foregroundColor(MacPulseTheme.accentOnSoft)
@@ -191,7 +212,7 @@ struct PopoverView: View {
                     viewModel.refreshAll(forceHistoryLog: true)
                 } label: {
                     ZStack {
-                        RoundedRectangle(cornerRadius: MacPulseTheme.Radius.control, style: .continuous)
+                        RoundedRectangle(cornerRadius: 8.5, style: .continuous)
                             .fill(MacPulseTheme.popoverCard)
                             .frame(width: 28, height: 28)
                         if viewModel.isScanningFolders {
@@ -204,7 +225,7 @@ struct PopoverView: View {
                         }
                     }
                     .overlay(
-                        RoundedRectangle(cornerRadius: MacPulseTheme.Radius.control, style: .continuous)
+                        RoundedRectangle(cornerRadius: 8.5, style: .continuous)
                             .strokeBorder(MacPulseTheme.border, lineWidth: 0.8)
                     )
                 }
@@ -215,7 +236,7 @@ struct PopoverView: View {
         }
         .padding(.horizontal, 14)
         .padding(.top, 12)
-        .padding(.bottom, 10)
+        .padding(.bottom, 9)
     }
 
     private var customTabBar: some View {
@@ -236,11 +257,11 @@ struct PopoverView: View {
                     .padding(.horizontal, 2)
                     .padding(.vertical, 6)
                     .background(
-                        RoundedRectangle(cornerRadius: MacPulseTheme.Radius.control, style: .continuous)
+                        RoundedRectangle(cornerRadius: 8.5, style: .continuous)
                             .fill(isSelected ? MacPulseTheme.card : Color.clear)
                     )
                     .overlay(
-                        RoundedRectangle(cornerRadius: MacPulseTheme.Radius.control, style: .continuous)
+                        RoundedRectangle(cornerRadius: 8.5, style: .continuous)
                             .strokeBorder(isSelected ? MacPulseTheme.specularBorderGradient : LinearGradient(colors: [.clear, .clear], startPoint: .top, endPoint: .bottom), lineWidth: 0.85)
                     )
                     .shadow(color: isSelected ? MacPulseTheme.cardShadow : Color.clear, radius: 3, y: 1)
@@ -251,7 +272,7 @@ struct PopoverView: View {
         }
         .padding(3)
         .background(
-            RoundedRectangle(cornerRadius: MacPulseTheme.Radius.card, style: .continuous)
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
                 .fill(MacPulseTheme.controlFill)
         )
     }
@@ -311,37 +332,69 @@ struct PopoverView: View {
 
         return HStack(spacing: 14) {
             ArcScoreGauge(
-                size: 80,
-                lineWidth: 7.5,
+                size: 76,
+                lineWidth: 7,
                 progress: Double(score) / 100.0,
                 accentColor: arcPrimary,
                 secondaryColor: arcSecondary,
                 centerText: "\(score)",
                 subtitle: "SKOR",
-                centerFontSize: 22
+                centerFontSize: 21
             )
 
-            VStack(alignment: .leading, spacing: 5) {
-                Text(viewModel.liveHealthSummaryText)
-                    .font(.system(size: 16, weight: .bold, design: .rounded))
-                    .foregroundColor(MacPulseTheme.textPrimary)
-
+            VStack(alignment: .leading, spacing: 7) {
                 HStack(spacing: 6) {
-                    if let d = viewModel.diskSnapshot {
-                        Text("SSD \(ByteFormatting.formatGBCompact(d.rawFreeBytes))")
-                            .font(.system(size: 10, weight: .bold).monospacedDigit())
-                            .foregroundColor(d.healthLevel(settings: viewModel.settings).onSoftColor)
+                    Text(viewModel.liveHealthSummaryText)
+                        .font(.system(size: 15, weight: .bold, design: .rounded))
+                        .foregroundColor(MacPulseTheme.textPrimary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.9)
+
+                    Spacer(minLength: 4)
+
+                    if let cpu = viewModel.cpuSnapshot {
+                        Text("CPU \(String(format: "%.0f%%", cpu.totalPercent))")
+                            .font(.system(size: 9.5, weight: .semibold).monospacedDigit())
+                            .foregroundColor(MacPulseTheme.textSecondary)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
+                            .background(Capsule().fill(MacPulseTheme.controlFill))
+                    }
+                }
+
+                HStack(spacing: 5) {
+                    if let d = viewModel.diskSnapshot {
+                        Text("SSD \(ByteFormatting.formatGBCompact(d.rawFreeBytes))")
+                            .font(.system(size: 9.5, weight: .bold).monospacedDigit())
+                            .foregroundColor(d.healthLevel(settings: viewModel.settings).onSoftColor)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .padding(.horizontal, 6.5)
+                            .padding(.vertical, 2.5)
                             .background(Capsule().fill(d.healthLevel(settings: viewModel.settings).softFill))
                     }
                     if let m = viewModel.memorySnapshot {
                         Text("RAM \(String(format: "%.0f%%", m.usedPercent))")
-                            .font(.system(size: 10, weight: .bold).monospacedDigit())
+                            .font(.system(size: 9.5, weight: .bold).monospacedDigit())
                             .foregroundColor(m.healthLevel(settings: viewModel.settings).onSoftColor)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .padding(.horizontal, 6.5)
+                            .padding(.vertical, 2.5)
                             .background(Capsule().fill(m.healthLevel(settings: viewModel.settings).softFill))
+                    }
+                    if let b = viewModel.batterySnapshot, b.isAvailable {
+                        let bLvl = b.healthLevel(settings: viewModel.settings)
+                        Text("Bat \(b.chargePercent)%")
+                            .font(.system(size: 9.5, weight: .bold).monospacedDigit())
+                            .foregroundColor(bLvl.onSoftColor)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .padding(.horizontal, 6.5)
+                            .padding(.vertical, 2.5)
+                            .background(Capsule().fill(bLvl.softFill))
                     }
                 }
 
@@ -355,20 +408,46 @@ struct PopoverView: View {
                             Text("Buka Dashboard")
                         }
                         .font(.system(size: 10.5, weight: .bold))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 28)
                         .background(
-                            RoundedRectangle(cornerRadius: MacPulseTheme.Radius.badge, style: .continuous)
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
                                 .fill(MacPulseTheme.accentGradient)
                         )
                         .foregroundColor(.white)
                     }
                     .buttonStyle(InteractiveTileButtonStyle())
+
+                    Button {
+                        viewModel.selectedTab = .storage
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "internaldrive")
+                                .font(.system(size: 9.5, weight: .semibold))
+                            Text("Storage")
+                        }
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .padding(.horizontal, 10)
+                        .frame(height: 28)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(MacPulseTheme.controlFill)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(MacPulseTheme.border, lineWidth: 0.75)
+                        )
+                        .foregroundColor(MacPulseTheme.textPrimary)
+                    }
+                    .buttonStyle(InteractiveTileButtonStyle())
                 }
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .mpHeroCard(tint: arcPrimary, padding: 13, cornerRadius: MacPulseTheme.Radius.card)
+        .mpHeroCard(tint: arcPrimary, padding: 12, cornerRadius: 14)
     }
 
     private var popoverControlGrid: some View {
@@ -391,7 +470,8 @@ struct PopoverView: View {
                         ? (viewModel.awakeRemainingSeconds != nil ? ByteFormatting.formatDuration(seconds: viewModel.awakeRemainingSeconds!) : "Aktif")
                         : "1 Jam",
                     tint: MacPulseTheme.accentStroke,
-                    isActive: viewModel.isAwakeActive
+                    isActive: viewModel.isAwakeActive,
+                    showChevron: false
                 )
             }
             .buttonStyle(InteractiveTileButtonStyle())
@@ -442,18 +522,19 @@ struct PopoverView: View {
         title: String,
         subtitle: String,
         tint: Color,
-        isActive: Bool
+        isActive: Bool,
+        showChevron: Bool = true
     ) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 8.5) {
             ZStack {
-                Circle()
-                    .fill(isActive ? Color.white.opacity(0.24) : tint.opacity(0.18))
-                    .frame(width: 30, height: 30)
+                RoundedRectangle(cornerRadius: 8.5, style: .continuous)
+                    .fill(isActive ? Color.white.opacity(0.22) : tint.opacity(0.16))
+                    .frame(width: 28, height: 28)
                 Image(systemName: icon)
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundColor(isActive ? .white : tint)
             }
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: 1.5) {
                 Text(title)
                     .font(.system(size: 11.5, weight: .bold))
                     .foregroundColor(isActive ? .white : MacPulseTheme.textPrimary)
@@ -463,26 +544,35 @@ struct PopoverView: View {
                     .foregroundColor(isActive ? Color.white.opacity(0.86) : MacPulseTheme.textSecondary)
                     .lineLimit(1)
             }
-            Spacer(minLength: 0)
+            Spacer(minLength: 2)
+            if showChevron {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundColor(MacPulseTheme.textSecondary.opacity(0.45))
+            } else if isActive {
+                Circle()
+                    .fill(Color.white.opacity(0.92))
+                    .frame(width: 6, height: 6)
+            }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 9)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            RoundedRectangle(cornerRadius: MacPulseTheme.Radius.card, style: .continuous)
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
                 .fill(isActive ? AnyShapeStyle(MacPulseTheme.accentGradient) : AnyShapeStyle(MacPulseTheme.popoverCard))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: MacPulseTheme.Radius.card, style: .continuous)
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
                 .strokeBorder(
                     isActive ? AnyShapeStyle(Color.white.opacity(0.28)) : AnyShapeStyle(MacPulseTheme.specularBorderGradient),
                     lineWidth: 0.85
                 )
         )
         .shadow(
-            color: isActive ? Color(red: 0.31, green: 0.28, blue: 0.90).opacity(0.30) : MacPulseTheme.cardShadow,
-            radius: isActive ? 8 : 4,
-            y: isActive ? 3 : 1
+            color: isActive ? Color(red: 0.31, green: 0.28, blue: 0.90).opacity(0.28) : MacPulseTheme.cardShadow,
+            radius: isActive ? 7 : 3,
+            y: isActive ? 2 : 1
         )
     }
 
@@ -636,7 +726,7 @@ struct PopoverView: View {
                 color: snapCount > 0 ? MacPulseTheme.warning : MacPulseTheme.textSecondary
             )
         }
-        .mpPopoverCard(padding: 9, cornerRadius: MacPulseTheme.Radius.card)
+        .mpPopoverCard(padding: 9, cornerRadius: 13)
     }
 
     private func overviewStatCell(title: String, value: String, color: Color) -> some View {
@@ -727,25 +817,37 @@ struct PopoverView: View {
                             Text(alert.title)
                                 .font(.system(size: 11, weight: .semibold))
                                 .foregroundColor(MacPulseTheme.textPrimary)
+                                .lineLimit(1)
                             Text(alert.subtitle)
                                 .font(.system(size: 10))
                                 .foregroundColor(MacPulseTheme.textSecondary)
                                 .lineLimit(2)
                         }
-                        Spacer()
-                        Button("Cek") {
+                        Spacer(minLength: 6)
+                        Button {
                             viewModel.selectedTab = alert.targetTab
+                        } label: {
+                            Text("Cek")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundColor(alert.textColor)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 4)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                        .fill(alert.strokeColor.opacity(0.16))
+                                )
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.mini)
+                        .buttonStyle(.plain)
                     }
-                    .padding(9)
+                    .padding(10)
                     .background(
-                        RoundedRectangle(cornerRadius: MacPulseTheme.Radius.card, style: .continuous)
+                        RoundedRectangle(cornerRadius: 13, style: .continuous)
                             .fill(alert.softFill.opacity(0.92))
                     )
                     .overlay(
-                        RoundedRectangle(cornerRadius: MacPulseTheme.Radius.card, style: .continuous)
+                        RoundedRectangle(cornerRadius: 13, style: .continuous)
                             .strokeBorder(alert.strokeColor.opacity(0.25), lineWidth: 0.8)
                     )
                 }
@@ -834,7 +936,7 @@ struct PopoverView: View {
                                 .foregroundColor(topFolder.category.tintColor)
                         }
                         VStack(alignment: .leading, spacing: 1) {
-                            Text("Folder Terbesar: \(topFolder.name)")
+                            Text("Folder: \(topFolder.name)")
                                 .font(.system(size: 11.5, weight: .semibold))
                                 .foregroundColor(MacPulseTheme.textPrimary)
                                 .lineLimit(1)
@@ -843,10 +945,12 @@ struct PopoverView: View {
                                 .foregroundColor(MacPulseTheme.textSecondary)
                                 .lineLimit(1)
                         }
-                        Spacer()
+                        Spacer(minLength: 8)
                         Text(ByteFormatting.format(topFolder.sizeBytes))
                             .font(.system(size: 11.5, weight: .bold).monospacedDigit())
                             .foregroundColor(MacPulseTheme.textPrimary)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                         Button {
                             viewModel.revealInFinder(path: topFolder.path)
                         } label: {
@@ -869,7 +973,7 @@ struct PopoverView: View {
                     HStack(spacing: 9) {
                         processIconView(proc: topProc, size: 26)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text("Aplikasi RAM Terbesar: \(topProc.name)")
+                            Text("RAM: \(topProc.name)")
                                 .font(.system(size: 11.5, weight: .semibold))
                                 .foregroundColor(MacPulseTheme.textPrimary)
                                 .lineLimit(1)
@@ -877,10 +981,12 @@ struct PopoverView: View {
                                 .font(.system(size: 10))
                                 .foregroundColor(MacPulseTheme.textSecondary)
                         }
-                        Spacer()
+                        Spacer(minLength: 8)
                         Text(ByteFormatting.format(topProc.memoryBytes))
                             .font(.system(size: 11.5, weight: .bold).monospacedDigit())
                             .foregroundColor(MacPulseTheme.textPrimary)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                         Button {
                             viewModel.selectedTab = .memory
                         } label: {
@@ -896,11 +1002,11 @@ struct PopoverView: View {
                 }
             }
             .background(
-                RoundedRectangle(cornerRadius: MacPulseTheme.Radius.card, style: .continuous)
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
                     .fill(MacPulseTheme.popoverCard)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: MacPulseTheme.Radius.card, style: .continuous)
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
                     .strokeBorder(MacPulseTheme.border, lineWidth: 0.8)
             )
             .shadow(color: MacPulseTheme.cardShadow, radius: 4, x: 0, y: 1)
@@ -2091,19 +2197,20 @@ struct PopoverView: View {
                         .foregroundColor(MacPulseTheme.textPrimary)
 
                     VStack(spacing: 0) {
-                        HStack {
-                            Text("Tampilan Menu Bar")
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Gaya Menu Bar")
                                 .font(.system(size: 11, weight: .medium))
-                            Spacer()
-                            Picker("", selection: $viewModel.settings.menuBarDisplayStyle) {
-                                ForEach(MenuBarDisplayStyle.allCases) { style in
-                                    Text(style.label).tag(style)
+                            Picker("", selection: $viewModel.settings.menuBarLayoutStyle) {
+                                ForEach(MenuBarLayoutStyle.allCases) { style in
+                                    Text(style.rawValue).tag(style)
                                 }
                             }
+                            .pickerStyle(.segmented)
                             .labelsHidden()
-                            .frame(width: 190)
                             .controlSize(.small)
+                            .frame(maxWidth: .infinity)
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(10)
 
                         Divider().opacity(0.5)

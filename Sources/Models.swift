@@ -406,6 +406,21 @@ enum AwakeMode: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+enum MenuBarLayoutStyle: String, Codable, CaseIterable, Identifiable {
+    case stacked = "Bertumpuk"
+    case inline = "Sebaris"
+    case iconOnly = "Ikon Saja"
+
+    var id: String { rawValue }
+}
+
+struct MenuBarMetricItem: Equatable {
+    let label: String
+    let value: String
+    let level: HealthLevel
+    let isAccent: Bool
+}
+
 enum MenuBarDisplayStyle: String, Codable, CaseIterable, Identifiable {
     case smart
     case ssdAndRam
@@ -494,6 +509,7 @@ struct MacPulseSettings: Codable, Equatable {
     var notificationSoundCriticalOnly: Bool = true
     var folderScanIntervalMinutes: Int = 10
     var menuBarDisplayStyle: MenuBarDisplayStyle = .smart
+    var menuBarLayoutStyle: MenuBarLayoutStyle = .stacked
     var smartAwakeTriggersEnabled: Bool = false
     var smartAwakeTriggerApps: [String] = ["Docker", "Xcode", "ffmpeg"]
     var largeFileMinMB: Int = 100
@@ -538,6 +554,7 @@ struct MacPulseSettings: Codable, Equatable {
         smartAwakeTriggerApps = try c.decodeIfPresent([String].self, forKey: .smartAwakeTriggerApps) ?? ["Docker", "Xcode", "ffmpeg"]
         largeFileMinMB = try c.decodeIfPresent(Int.self, forKey: .largeFileMinMB) ?? 100
         menuBarIconOnly = try c.decodeIfPresent(Bool.self, forKey: .menuBarIconOnly) ?? false
+        menuBarLayoutStyle = try c.decodeIfPresent(MenuBarLayoutStyle.self, forKey: .menuBarLayoutStyle) ?? (menuBarIconOnly ? .iconOnly : .stacked)
         menuBarShowSSD = try c.decodeIfPresent(Bool.self, forKey: .menuBarShowSSD) ?? true
         menuBarShowRAM = try c.decodeIfPresent(Bool.self, forKey: .menuBarShowRAM) ?? true
         menuBarShowCPU = try c.decodeIfPresent(Bool.self, forKey: .menuBarShowCPU) ?? false

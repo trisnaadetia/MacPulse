@@ -290,6 +290,16 @@ if CommandLine.arguments.contains("--self-test") {
     let t7OK = (!t7Sent && capturedNotifs.count == 2)
     let notificationThrottleTestPassed = (notifSettings.notificationDensity == .balanced && t1OK && t2OK && t3OK && t4OK && t5OK && t6OK && t7OK)
 
+    let sampleMenuItems = [
+        MenuBarMetricItem(label: "SSD", value: "28.5G", level: .warning, isAccent: false),
+        MenuBarMetricItem(label: "RAM", value: "61%", level: .healthy, isAccent: false),
+        MenuBarMetricItem(label: "CPU", value: "14%", level: .healthy, isAccent: false)
+    ]
+    let imgStacked = MenuBarStatusRenderer.makeStatusImage(items: sampleMenuItems, overallHealth: .warning, isAwakeActive: false, isFocusRunning: false, style: .stacked, forcedDarkAppearance: true)
+    let imgInline = MenuBarStatusRenderer.makeStatusImage(items: sampleMenuItems, overallHealth: .warning, isAwakeActive: false, isFocusRunning: false, style: .inline, forcedDarkAppearance: true)
+    let imgIconOnly = MenuBarStatusRenderer.makeStatusImage(items: [], overallHealth: .healthy, isAwakeActive: false, isFocusRunning: false, style: .iconOnly, forcedDarkAppearance: false)
+    let menuBarRendererTestPassed = (imgStacked.size.height == 22.0 && imgStacked.size.width > 90 && imgInline.size.height == 22.0 && imgInline.size.width > 120 && imgIconOnly.size.height == 22.0 && imgIconOnly.size.width == 22.0)
+
     try? FileManager.default.removeItem(at: tempDir)
 
     let elapsed = Date().timeIntervalSince(start)
@@ -315,6 +325,7 @@ if CommandLine.arguments.contains("--self-test") {
     print("ContextAwakeNoConflictPassed: \(contextAwakeNoConflictPassed)")
     print("SpeedTestParserTestPassed: \(speedTestParserTestPassed)")
     print("NotificationThrottleTestPassed: \(notificationThrottleTestPassed)")
+    print("MenuBarRendererTestPassed: \(menuBarRendererTestPassed)")
     print("TreemapLayoutValid: \(treemapValid) (tiles: \(treemapTiles.count))")
     print("CleanerScans: dev=\(devCleanup.count), apps=\(installedApps.count), orphans=\(orphanData.count)")
     print("MenuBarTitleSample: \(menuBarPreviewSample)")
@@ -339,7 +350,7 @@ if CommandLine.arguments.contains("--self-test") {
     print("IOPMAssertion create=\(awakeActivated) active=\(awakeWasActive) released=\(!awakeAfterStop)")
     print("History recorded=\(recorded.count) reloaded=\(loaded.count) csv=\(csvExists)")
     print("Focus recorded=\(focusRecs.count) reloaded=\(focusLoaded.count)")
-    if !trashGuardsPassed || !appBundleGuardsPassed || !startupAgentGuardPassed || !killPortGuardPassed || !duplicateFinderTestPassed || !snapshotDiffTestPassed || !browserTestPassed || !systemJunkSafePassed || !photoAnalyzerTestPassed || !storageTimelineTestPassed || !memoryWatchdogTestPassed || !liveNetworkRadarTestPassed || !notchHUDGeometryTestPassed || !smartContextBatteryTestPassed || !contextAwakeNoConflictPassed || !speedTestParserTestPassed || !notificationThrottleTestPassed {
+    if !trashGuardsPassed || !appBundleGuardsPassed || !startupAgentGuardPassed || !killPortGuardPassed || !duplicateFinderTestPassed || !snapshotDiffTestPassed || !browserTestPassed || !systemJunkSafePassed || !photoAnalyzerTestPassed || !storageTimelineTestPassed || !memoryWatchdogTestPassed || !liveNetworkRadarTestPassed || !notchHUDGeometryTestPassed || !smartContextBatteryTestPassed || !contextAwakeNoConflictPassed || !speedTestParserTestPassed || !notificationThrottleTestPassed || !menuBarRendererTestPassed {
         exit(2)
     }
     exit(0)
@@ -655,6 +666,20 @@ if let idx = CommandLine.arguments.firstIndex(of: "--render-desktop-preview") {
                 print("Rendered Desktop: \(cURL.path)")
             }
         }
+
+        // Render simulated macOS Menu Bar strips (Dark & Light) showing all 3 styles
+        let previewMenuItems = [
+            MenuBarMetricItem(label: "FOKUS", value: "18:40", level: .healthy, isAccent: true),
+            MenuBarMetricItem(label: "SSD", value: "28.5G", level: .warning, isAccent: false),
+            MenuBarMetricItem(label: "RAM", value: "61%", level: .healthy, isAccent: false),
+            MenuBarMetricItem(label: "CPU", value: "31%", level: .healthy, isAccent: false)
+        ]
+        let mbDarkURL = outDir.appendingPathComponent("menubar_preview_dark.png")
+        let mbLightURL = outDir.appendingPathComponent("menubar_preview_light.png")
+        MenuBarStatusRenderer.renderPreviewStripPNG(items: previewMenuItems, overallHealth: .warning, isAwakeActive: true, isFocusRunning: true, dark: true, to: mbDarkURL)
+        MenuBarStatusRenderer.renderPreviewStripPNG(items: previewMenuItems, overallHealth: .healthy, isAwakeActive: false, isFocusRunning: false, dark: false, to: mbLightURL)
+        print("Rendered MenuBar: \(mbDarkURL.path)")
+        print("Rendered MenuBar: \(mbLightURL.path)")
     }
     exit(0)
 }

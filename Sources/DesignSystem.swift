@@ -209,19 +209,51 @@ struct MacPulseBrandMark: View {
     var size: CGFloat = 32
 
     var body: some View {
-        let radius = size * 0.27
+        let radius = size * 0.25
+        let dialSize = size * 0.64
+        let arcLine = max(1.6, size * 0.088)
+        let pulseW = size * 0.38
+        let pulseAmp = size * 0.17
+        let pulseLine = max(1.1, size * 0.048)
+
         ZStack {
             RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .fill(MacPulseTheme.accentGradient)
+                .fill(
+                    LinearGradient(
+                        colors: [
+                            Color(red: 0.106, green: 0.129, blue: 0.188),
+                            Color(red: 0.035, green: 0.043, blue: 0.071)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
                 .frame(width: size, height: size)
 
             RoundedRectangle(cornerRadius: radius, style: .continuous)
                 .fill(
                     RadialGradient(
-                        colors: [Color.white.opacity(0.32), Color.clear],
+                        colors: [
+                            Color(red: 0.133, green: 0.827, blue: 0.933).opacity(0.28),
+                            Color.clear
+                        ],
                         center: .topLeading,
                         startRadius: 0,
-                        endRadius: size * 0.85
+                        endRadius: size * 0.78
+                    )
+                )
+                .frame(width: size, height: size)
+
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .fill(
+                    RadialGradient(
+                        colors: [
+                            Color(red: 0.545, green: 0.361, blue: 0.965).opacity(0.26),
+                            Color.clear
+                        ],
+                        center: .bottomTrailing,
+                        startRadius: 0,
+                        endRadius: size * 0.76
                     )
                 )
                 .frame(width: size, height: size)
@@ -229,28 +261,87 @@ struct MacPulseBrandMark: View {
             RoundedRectangle(cornerRadius: radius, style: .continuous)
                 .strokeBorder(
                     LinearGradient(
-                        colors: [Color.white.opacity(0.38), Color.white.opacity(0.08)],
+                        colors: [
+                            Color.white.opacity(0.36),
+                            Color.white.opacity(0.10),
+                            Color(red: 0.659, green: 0.333, blue: 0.969).opacity(0.28)
+                        ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
-                    lineWidth: 0.9
+                    lineWidth: max(0.75, size * 0.025)
                 )
                 .frame(width: size, height: size)
 
-            Image(systemName: "macbook")
-                .font(.system(size: size * 0.44, weight: .semibold))
-                .foregroundColor(.white)
-                .shadow(color: Color.black.opacity(0.22), radius: 2, y: 1)
+            Circle()
+                .trim(from: 0, to: 240.0 / 360.0)
+                .stroke(
+                    Color.white.opacity(0.14),
+                    style: StrokeStyle(lineWidth: arcLine, lineCap: .round)
+                )
+                .rotationEffect(.degrees(150))
+                .frame(width: dialSize, height: dialSize)
+                .offset(y: size * 0.015)
 
             Circle()
-                .fill(Color(red: 0.28, green: 0.96, blue: 0.72))
-                .frame(width: max(4, size * 0.16), height: max(4, size * 0.16))
-                .overlay(
-                    Circle().strokeBorder(Color.white.opacity(0.85), lineWidth: 0.7)
+                .trim(from: 0, to: (240.0 / 360.0) * 0.78)
+                .stroke(
+                    AngularGradient(
+                        gradient: Gradient(colors: [
+                            Color(red: 0.176, green: 0.831, blue: 0.749),
+                            Color(red: 0.133, green: 0.827, blue: 0.933),
+                            Color(red: 0.231, green: 0.510, blue: 0.965),
+                            Color(red: 0.659, green: 0.333, blue: 0.969)
+                        ]),
+                        center: .center,
+                        startAngle: .degrees(0),
+                        endAngle: .degrees(210)
+                    ),
+                    style: StrokeStyle(lineWidth: arcLine, lineCap: .round)
                 )
-                .offset(x: size * 0.28, y: -size * 0.26)
+                .rotationEffect(.degrees(150))
+                .frame(width: dialSize, height: dialSize)
+                .offset(y: size * 0.015)
+                .shadow(color: Color(red: 0.133, green: 0.827, blue: 0.933).opacity(0.55), radius: max(1.5, size * 0.06))
+
+            Path { path in
+                let midY = size * 0.5
+                let startX = (size - pulseW) * 0.5
+                let pts: [(CGFloat, CGFloat)] = [
+                    (0.00, 0.00),
+                    (0.20, 0.00),
+                    (0.29, 0.18),
+                    (0.42, -0.76),
+                    (0.55, 0.58),
+                    (0.67, -0.34),
+                    (0.76, 0.00),
+                    (1.00, 0.00)
+                ]
+                for (idx, pt) in pts.enumerated() {
+                    let point = CGPoint(x: startX + pulseW * pt.0, y: midY + pulseAmp * pt.1)
+                    if idx == 0 {
+                        path.move(to: point)
+                    } else {
+                        path.addLine(to: point)
+                    }
+                }
+            }
+            .stroke(
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.404, green: 0.910, blue: 0.976),
+                        Color.white,
+                        Color(red: 0.867, green: 0.839, blue: 0.996)
+                    ],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                ),
+                style: StrokeStyle(lineWidth: pulseLine, lineCap: .round, lineJoin: .round)
+            )
+            .frame(width: size, height: size)
+            .shadow(color: Color(red: 0.133, green: 0.827, blue: 0.933).opacity(0.75), radius: max(1.0, size * 0.045))
         }
-        .shadow(color: Color(red: 0.05, green: 0.48, blue: 0.92).opacity(0.28), radius: 5, y: 2)
+        .shadow(color: Color.black.opacity(0.26), radius: max(2.5, size * 0.12), y: max(1, size * 0.05))
     }
 }
 

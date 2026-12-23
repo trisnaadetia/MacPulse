@@ -3222,30 +3222,48 @@ struct DesktopDashboardView: View {
                                 .font(.system(size: 11, weight: .medium))
                                 .foregroundColor(MacPulseTheme.textSecondary)
 
-                            HStack(spacing: 6) {
-                                Image(systemName: viewModel.overallHealth == .healthy ? "macbook" : "exclamationmark.triangle.fill")
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundColor(viewModel.overallHealth.strokeColor)
-                                let previewTitle = viewModel.formattedMenuBarTitle()
-                                if !previewTitle.isEmpty {
-                                    Text(previewTitle.trimmingCharacters(in: .whitespaces))
-                                        .font(.system(size: 12, weight: .medium).monospacedDigit())
-                                        .foregroundColor(MacPulseTheme.textPrimary)
-                                        .lineLimit(1)
-                                }
+                            let previewDark = isPreviewMode ? previewDarkAppearance : MenuBarStatusRenderer.isDarkAppearance(NSApp.effectiveAppearance)
+                            let previewImg = MenuBarStatusRenderer.makeStatusImage(
+                                items: viewModel.menuBarMetricItems(),
+                                overallHealth: viewModel.overallHealth,
+                                isAwakeActive: viewModel.isAwakeActive,
+                                isFocusRunning: viewModel.isFocusRunning,
+                                style: viewModel.settings.menuBarLayoutStyle,
+                                forcedDarkAppearance: previewDark
+                            )
+
+                            HStack {
+                                Spacer(minLength: 0)
+                                Image(nsImage: previewImg)
+                                    .interpolation(.high)
+                                Spacer(minLength: 0)
                             }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
+                            .frame(height: 30)
+                            .padding(.horizontal, 12)
                             .background(
                                 RoundedRectangle(cornerRadius: MacPulseTheme.Radius.control, style: .continuous)
-                                    .fill(MacPulseTheme.controlFill)
+                                    .fill(previewDark ? Color(red: 0.14, green: 0.16, blue: 0.22) : Color.white.opacity(0.92))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: MacPulseTheme.Radius.control, style: .continuous)
+                                    .strokeBorder(previewDark ? Color.white.opacity(0.14) : Color.black.opacity(0.10), lineWidth: 1)
                             )
                         }
 
-                        Toggle("Mode Ikon Saja (Tanpa Teks)", isOn: $viewModel.settings.menuBarIconOnly)
-                            .font(.system(size: 11.5, weight: .medium))
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("Gaya Menu Bar")
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundColor(MacPulseTheme.textPrimary)
+                            Picker("", selection: $viewModel.settings.menuBarLayoutStyle) {
+                                ForEach(MenuBarLayoutStyle.allCases) { style in
+                                    Text(style.rawValue).tag(style)
+                                }
+                            }
+                            .pickerStyle(.segmented)
+                            .labelsHidden()
+                        }
 
-                        if !viewModel.settings.menuBarIconOnly {
+                        if viewModel.settings.menuBarLayoutStyle != .iconOnly {
                             LazyVGrid(
                                 columns: [
                                     GridItem(.flexible(), alignment: .leading),

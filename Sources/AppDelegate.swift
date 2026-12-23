@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var notchHUDController: NotchHUDController?
     private var cancellables = Set<AnyCancellable>()
     private var contextMenu: NSMenu?
+    private var lastMenuBarSignature: String = ""
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if let bundleID = Bundle.main.bundleIdentifier {
@@ -47,13 +48,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         self.statusItem = item
         if let button = item.button {
-            button.imagePosition = .imageLeading
+            button.imagePosition = .imageOnly
+            button.title = ""
+            button.toolTip = "MacPulse: klik kiri buka ringkasan, klik kanan menu cepat"
             button.action = #selector(handleStatusItemClick(_:))
             button.target = self
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
-            button.attributedTitle = NSAttributedString(
-                string: " MacPulse",
-                attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)]
+            button.image = MenuBarStatusRenderer.makeStatusImage(
+                items: [],
+                overallHealth: .healthy,
+                isAwakeActive: false,
+                isFocusRunning: false,
+                style: .iconOnly
             )
         }
 
@@ -112,47 +118,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func updateStatusItem() {
         guard let button = statusItem?.button, let viewModel else { return }
 
-        let level = viewModel.overallHealth
-        let isCharging = (viewModel.batterySnapshot?.isAvailable == true && viewModel.batterySnapshot?.isCharging == true)
+        let items = viewModel.menuBarMetricItems()
+        let style = viewModel.settings.menuBarLayoutStyle
+        let health = viewModel.overallHealth
+        let isDark = MenuBarStatusRenderer.isDarkAppearance(button.effectiveAppearance)
+        let signature = "\(style.rawValue)|\(health.rawValue)|\(viewModel.isAwakeActive)|\(viewModel.isFocusRunning)|\(isDark)|\(items.map { "\($0.label):\($0.value):\($0.level.rawValue):\($0.isAccent)" }.joined(separator: ","))"
+        guard signature != lastMenuBarSignature else { return }
+        lastMenuBarSignature = signature
 
-        let symbolName: String
-        if level == .critical || level == .warning {
-            symbolName = "exclamationmark.triangle.fill"
-        } else if viewModel.isFocusRunning {
-            symbolName = "timer"
-        } else if viewModel.isAwakeActive {
-            symbolName = "cup.and.saucer.fill"
-        } else if isCharging {
-            symbolName = "bolt.fill"
-        } else {
-            symbolName = "macbook"
-        }
-
-        let baseImage = NSImage(systemSymbolName: symbolName, accessibilityDescription: "MacPulse")
-        if level == .healthy && !viewModel.isAwakeActive && !viewModel.isFocusRunning {
-            baseImage?.isTemplate = true
-            button.image = baseImage
-        } else {
-            let color: NSColor
-            if level == .critical {
-                color = .systemRed
-            } else if level == .warning {
-                color = .systemOrange
-            } else {
-                color = .systemBlue
-            }
-            let config = NSImage.SymbolConfiguration(paletteColors: [color])
-            let coloredImage = baseImage?.withSymbolConfiguration(config)
-            coloredImage?.isTemplate = false
-            button.image = coloredImage
-        }
-
-        let titleText = viewModel.formattedMenuBarTitle()
-
-        button.attributedTitle = NSAttributedString(
-            string: titleText,
-            attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)]
+        button.title = ""
+        button.imagePosition = .imageOnly
+        button.image = MenuBarStatusRenderer.makeStatusImage(
+            items: items,
+            overallHealth: health,
+            isAwakeActive: viewModel.isAwakeActive,
+            isFocusRunning: viewModel.isFocusRunning,
+            style: style
         )
+        let titleText = viewModel.formattedMenuBarTitle().trimmingCharacters(in: .whitespaces)
+        button.setAccessibilityTitle(titleText.isEmpty ? "MacPulse" : "MacPulse \(titleText)")
     }
 
     @objc private func handleStatusItemClick(_ sender: NSStatusBarButton) {
