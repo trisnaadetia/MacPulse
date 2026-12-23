@@ -255,11 +255,46 @@ if CommandLine.arguments.contains("--self-test") {
     let speedReloaded = speedStore.loadHistory()
     let speedTestParserTestPassed = (parsedParallel?.downloadMbps == 150.0 && parsedParallel?.responsivenessRPM == 1120 && parsedSeq?.responsivenessRPM == 500 && speedReloaded.count == 1)
 
+    // Notification Throttle Self-Test (Balanced Mode)
+    var capturedNotifs: [(category: NotificationCategory, title: String, body: String, playSound: Bool)] = []
+    let notifSettings = MacPulseSettings()
+    let notifTester = NotificationService(persistCooldowns: false) { category, title, body, playSound in
+        capturedNotifs.append((category, title, body, playSound))
+    }
+    let critDisk0 = DiskSnapshot(timestamp: tBase, totalBytes: 245_000_000_000, rawFreeBytes: 12_000_000_000, importantAvailableBytes: 12_000_000_000, usedBytes: 233_000_000_000, purgeableBytes: 0, usedPercent: 95.1, apfsSnapshotCount: 0, apfsSnapshots: [])
+    let critDisk1 = DiskSnapshot(timestamp: tBase.addingTimeInterval(300), totalBytes: 245_000_000_000, rawFreeBytes: 10_800_000_000, importantAvailableBytes: 10_800_000_000, usedBytes: 234_200_000_000, purgeableBytes: 0, usedPercent: 95.6, apfsSnapshotCount: 0, apfsSnapshots: [])
+    // 1. Critical storage at t0 -> delivered with sound
+    notifTester.evaluateStorage(snapshot: critDisk0, folders: [testFolderA], settings: notifSettings, suppressNonCritical: false, now: tBase)
+    let t1OK = (capturedNotifs.count == 1 && capturedNotifs[0].category == .storage && capturedNotifs[0].playSound)
+    // 2. Another storage check at t0 + 300s (+1.2 GB) -> blocked
+    notifTester.evaluateStorage(snapshot: critDisk1, folders: [testFolderA], settings: notifSettings, suppressNonCritical: false, now: tBase.addingTimeInterval(300))
+    let t2OK = (capturedNotifs.count == 1)
+    // 3. Non-critical anomaly at t0 + 120s -> blocked by 10-min global gap
+    let t3Sent = notifTester.notifyAnomalyIfAllowed(dedupeKey: "anomaly-cpu-test", category: .anomalyCPU, title: "CPU Tinggi", body: "Detail", isCritical: false, suppressNonCritical: false, settings: notifSettings, now: tBase.addingTimeInterval(120))
+    let t3OK = (!t3Sent && capturedNotifs.count == 1)
+    // 4. Warning memory leak for "Code Helper (Renderer)" at t0 + 700s -> delivered silently
+    let leakKeyA = "leak-\(NotificationService.normalizeProcessKey("Code Helper (Renderer)"))"
+    let t4Sent = notifTester.notifyAnomalyIfAllowed(dedupeKey: leakKeyA, category: .memoryLeak, title: "Leak Renderer", body: "Detail", isCritical: false, suppressNonCritical: false, settings: notifSettings, now: tBase.addingTimeInterval(700))
+    let t4OK = (t4Sent && capturedNotifs.count == 2 && capturedNotifs[1].category == .memoryLeak && !capturedNotifs[1].playSound)
+    // 5. Same normalized app "Code Helper (GPU)" at t0 + 1500s -> blocked by 60-min per-app cooldown
+    let leakKeyB = "leak-\(NotificationService.normalizeProcessKey("Code Helper (GPU)"))"
+    let t5Sent = notifTester.notifyAnomalyIfAllowed(dedupeKey: leakKeyB, category: .memoryLeak, title: "Leak GPU", body: "Detail", isCritical: false, suppressNonCritical: false, settings: notifSettings, now: tBase.addingTimeInterval(1500))
+    let t5OK = (!t5Sent && capturedNotifs.count == 2)
+    // 6. Non-critical anomaly in Meeting mode (suppressNonCritical: true) at t0 + 4000s -> blocked
+    let t6Sent = notifTester.notifyAnomalyIfAllowed(dedupeKey: "anomaly-ram-chrome", category: .anomalyRAM, title: "RAM Besar", body: "Detail", isCritical: false, suppressNonCritical: true, settings: notifSettings, now: tBase.addingTimeInterval(4000))
+    let t6OK = (!t6Sent && capturedNotifs.count == 2)
+    // 7. Warning anomaly in .criticalOnly mode at t0 + 5000s -> blocked
+    var critOnlySettings = MacPulseSettings()
+    critOnlySettings.notificationDensity = .criticalOnly
+    let t7Sent = notifTester.notifyAnomalyIfAllowed(dedupeKey: "anomaly-ram-docker", category: .anomalyRAM, title: "RAM Besar", body: "Detail", isCritical: false, suppressNonCritical: false, settings: critOnlySettings, now: tBase.addingTimeInterval(5000))
+    let t7OK = (!t7Sent && capturedNotifs.count == 2)
+    let notificationThrottleTestPassed = (notifSettings.notificationDensity == .balanced && t1OK && t2OK && t3OK && t4OK && t5OK && t6OK && t7OK)
+
     try? FileManager.default.removeItem(at: tempDir)
 
     let elapsed = Date().timeIntervalSince(start)
 
-    print("=== MacPulse v3.1 Self-Test Report ===")
+    print("=== MacPulse v4.0 Self-Test Report ===")
     print(String(format: "Duration: %.2fs", elapsed))
     print("--- Storage & Explorer ---")
     print("Total: \(ByteFormatting.format(disk.totalBytes)), Used: \(ByteFormatting.format(disk.usedBytes)) (\(String(format: "%.2f%%", disk.usedPercent))), Free: \(ByteFormatting.format(disk.rawFreeBytes)), Snapshots: \(disk.apfsSnapshotCount), Folders: \(folders.count), HomeExplorerItems: \(explorerHome.count)")
@@ -279,6 +314,7 @@ if CommandLine.arguments.contains("--self-test") {
     print("SmartContextBatteryTestPassed: \(smartContextBatteryTestPassed)")
     print("ContextAwakeNoConflictPassed: \(contextAwakeNoConflictPassed)")
     print("SpeedTestParserTestPassed: \(speedTestParserTestPassed)")
+    print("NotificationThrottleTestPassed: \(notificationThrottleTestPassed)")
     print("TreemapLayoutValid: \(treemapValid) (tiles: \(treemapTiles.count))")
     print("CleanerScans: dev=\(devCleanup.count), apps=\(installedApps.count), orphans=\(orphanData.count)")
     print("MenuBarTitleSample: \(menuBarPreviewSample)")
@@ -303,7 +339,7 @@ if CommandLine.arguments.contains("--self-test") {
     print("IOPMAssertion create=\(awakeActivated) active=\(awakeWasActive) released=\(!awakeAfterStop)")
     print("History recorded=\(recorded.count) reloaded=\(loaded.count) csv=\(csvExists)")
     print("Focus recorded=\(focusRecs.count) reloaded=\(focusLoaded.count)")
-    if !trashGuardsPassed || !appBundleGuardsPassed || !startupAgentGuardPassed || !killPortGuardPassed || !duplicateFinderTestPassed || !snapshotDiffTestPassed || !browserTestPassed || !systemJunkSafePassed || !photoAnalyzerTestPassed || !storageTimelineTestPassed || !memoryWatchdogTestPassed || !liveNetworkRadarTestPassed || !notchHUDGeometryTestPassed || !smartContextBatteryTestPassed || !contextAwakeNoConflictPassed || !speedTestParserTestPassed {
+    if !trashGuardsPassed || !appBundleGuardsPassed || !startupAgentGuardPassed || !killPortGuardPassed || !duplicateFinderTestPassed || !snapshotDiffTestPassed || !browserTestPassed || !systemJunkSafePassed || !photoAnalyzerTestPassed || !storageTimelineTestPassed || !memoryWatchdogTestPassed || !liveNetworkRadarTestPassed || !notchHUDGeometryTestPassed || !smartContextBatteryTestPassed || !contextAwakeNoConflictPassed || !speedTestParserTestPassed || !notificationThrottleTestPassed {
         exit(2)
     }
     exit(0)
@@ -454,7 +490,7 @@ if let idx = CommandLine.arguments.firstIndex(of: "--render-desktop-preview") {
             )
             .environment(\.colorScheme, spec.dark ? .dark : .light)
 
-            let size = NSSize(width: 1140, height: 740)
+            let size = NSSize(width: 1200, height: 760)
             let hosting = NSHostingView(rootView: rootView)
             hosting.frame = NSRect(origin: .zero, size: size)
             hosting.appearance = NSAppearance(named: spec.dark ? .darkAqua : .aqua)
@@ -584,6 +620,39 @@ if let idx = CommandLine.arguments.firstIndex(of: "--render-desktop-preview") {
                     try? sPNG.write(to: sURL)
                     print("Rendered Desktop: \(sURL.path)")
                 }
+            }
+        }
+
+        // Render narrow compact window check (960 x 700, matching user minimum resize)
+        let compactSize = NSSize(width: 960, height: 700)
+        let compactView = DesktopDashboardView(
+            viewModel: hudVM,
+            isPreviewMode: true,
+            previewDarkAppearance: false
+        )
+        .environment(\.colorScheme, .light)
+
+        let compactHosting = NSHostingView(rootView: compactView)
+        compactHosting.frame = NSRect(origin: .zero, size: compactSize)
+        compactHosting.appearance = NSAppearance(named: .aqua)
+        let compactWindow = NSWindow(
+            contentRect: NSRect(origin: .zero, size: compactSize),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        compactWindow.appearance = NSAppearance(named: .aqua)
+        compactWindow.contentView = compactHosting
+        compactHosting.layoutSubtreeIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.08))
+        compactHosting.layoutSubtreeIfNeeded()
+
+        if let cRep = compactHosting.bitmapImageRepForCachingDisplay(in: compactHosting.bounds) {
+            compactHosting.cacheDisplay(in: compactHosting.bounds, to: cRep)
+            if let cPNG = cRep.representation(using: .png, properties: [:]) {
+                let cURL = outDir.appendingPathComponent("desktop_22_ringkasan_compact_light.png")
+                try? cPNG.write(to: cURL)
+                print("Rendered Desktop: \(cURL.path)")
             }
         }
     }

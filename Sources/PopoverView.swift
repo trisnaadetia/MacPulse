@@ -70,9 +70,13 @@ struct PopoverView: View {
     @ViewBuilder
     private var popoverBackground: some View {
         if isPreviewMode {
-            MacPulseTheme.canvas
+            AmbientAuroraBackdrop(healthLevel: viewModel.overallHealth)
         } else {
-            VisualEffectBackground(material: .popover, blendingMode: .behindWindow)
+            ZStack {
+                VisualEffectBackground(material: .popover, blendingMode: .behindWindow)
+                AmbientAuroraBackdrop(healthLevel: viewModel.overallHealth)
+                    .opacity(0.55)
+            }
         }
     }
 
@@ -80,10 +84,10 @@ struct PopoverView: View {
         let level = viewModel.overallHealth
 
         return HStack(spacing: 9) {
-            MacPulseBrandMark(size: 30)
+            MacPulseBrandMark(size: 32)
 
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
+                HStack(spacing: 5) {
                     Text("MacPulse")
                         .font(.system(size: 14, weight: .bold))
                         .foregroundColor(MacPulseTheme.textPrimary)
@@ -102,11 +106,25 @@ struct PopoverView: View {
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: MacPulseTheme.Radius.badge, style: .continuous)
-                            .strokeBorder(level.strokeColor.opacity(0.22), lineWidth: 0.6)
+                            .strokeBorder(level.strokeColor.opacity(0.26), lineWidth: 0.7)
                     )
                     .foregroundColor(level.onSoftColor)
 
-                    if viewModel.isAwakeActive {
+                    if viewModel.smartContextState.activeProfile != .normal {
+                        HStack(spacing: 2.5) {
+                            Image(systemName: viewModel.smartContextState.activeProfile.systemImage)
+                                .font(.system(size: 8.5, weight: .semibold))
+                            Text(viewModel.smartContextState.activeProfile.rawValue)
+                                .font(.system(size: 9, weight: .semibold))
+                        }
+                        .padding(.horizontal, 5.5)
+                        .padding(.vertical, 2)
+                        .background(
+                            RoundedRectangle(cornerRadius: MacPulseTheme.Radius.badge, style: .continuous)
+                                .fill(MacPulseTheme.accentSoftFill)
+                        )
+                        .foregroundColor(MacPulseTheme.accentOnSoft)
+                    } else if viewModel.isAwakeActive {
                         HStack(spacing: 3) {
                             Image(systemName: "cup.and.saucer.fill")
                                 .font(.system(size: 8.5))
@@ -153,17 +171,17 @@ struct PopoverView: View {
                         Text("Desktop")
                             .font(.system(size: 10.5, weight: .semibold))
                     }
-                    .padding(.horizontal, 9)
+                    .padding(.horizontal, 10)
                     .frame(height: 28)
                     .background(
                         RoundedRectangle(cornerRadius: MacPulseTheme.Radius.control, style: .continuous)
-                            .fill(MacPulseTheme.popoverCard)
+                            .fill(MacPulseTheme.accentSoftFill)
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: MacPulseTheme.Radius.control, style: .continuous)
-                            .strokeBorder(MacPulseTheme.border, lineWidth: 0.8)
+                            .strokeBorder(MacPulseTheme.accentStroke.opacity(0.30), lineWidth: 0.85)
                     )
-                    .foregroundColor(MacPulseTheme.textPrimary)
+                    .foregroundColor(MacPulseTheme.accentOnSoft)
                 }
                 .buttonStyle(InteractiveTileButtonStyle())
                 .help("Buka MacPulse Desktop Suite")
@@ -223,9 +241,9 @@ struct PopoverView: View {
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: MacPulseTheme.Radius.control, style: .continuous)
-                            .strokeBorder(isSelected ? MacPulseTheme.border : Color.clear, lineWidth: 0.8)
+                            .strokeBorder(isSelected ? MacPulseTheme.specularBorderGradient : LinearGradient(colors: [.clear, .clear], startPoint: .top, endPoint: .bottom), lineWidth: 0.85)
                     )
-                    .shadow(color: isSelected ? MacPulseTheme.cardShadow : Color.clear, radius: 2, y: 1)
+                    .shadow(color: isSelected ? MacPulseTheme.cardShadow : Color.clear, radius: 3, y: 1)
                     .foregroundColor(isSelected ? MacPulseTheme.accent : MacPulseTheme.textSecondary)
                 }
                 .buttonStyle(.plain)
@@ -273,16 +291,199 @@ struct PopoverView: View {
 
     private var overviewTab: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 9) {
-                threePillarCard
+            VStack(alignment: .leading, spacing: 10) {
+                popoverHeroScoreCard
+                popoverControlGrid
                 systemStripCard
-                quickAwakeStrip
                 activeAlertsCard
                 topHighlightsCard
             }
             .padding(.horizontal, 14)
-            .padding(.vertical, 9)
+            .padding(.vertical, 10)
         }
+    }
+
+    private var popoverHeroScoreCard: some View {
+        let lvl = viewModel.overallHealth
+        let score = viewModel.liveHealthScore
+        let arcPrimary = lvl == .healthy ? MacPulseTheme.healthyStroke : (lvl == .warning ? MacPulseTheme.warningStroke : MacPulseTheme.criticalStroke)
+        let arcSecondary = lvl == .healthy ? MacPulseTheme.accentStroke : (lvl == .warning ? MacPulseTheme.criticalStroke : Color(red: 0.96, green: 0.45, blue: 0.30))
+
+        return HStack(spacing: 14) {
+            ArcScoreGauge(
+                size: 80,
+                lineWidth: 7.5,
+                progress: Double(score) / 100.0,
+                accentColor: arcPrimary,
+                secondaryColor: arcSecondary,
+                centerText: "\(score)",
+                subtitle: "SKOR",
+                centerFontSize: 22
+            )
+
+            VStack(alignment: .leading, spacing: 5) {
+                Text(viewModel.liveHealthSummaryText)
+                    .font(.system(size: 16, weight: .bold, design: .rounded))
+                    .foregroundColor(MacPulseTheme.textPrimary)
+
+                HStack(spacing: 6) {
+                    if let d = viewModel.diskSnapshot {
+                        Text("SSD \(ByteFormatting.formatGBCompact(d.rawFreeBytes))")
+                            .font(.system(size: 10, weight: .bold).monospacedDigit())
+                            .foregroundColor(d.healthLevel(settings: viewModel.settings).onSoftColor)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(d.healthLevel(settings: viewModel.settings).softFill))
+                    }
+                    if let m = viewModel.memorySnapshot {
+                        Text("RAM \(String(format: "%.0f%%", m.usedPercent))")
+                            .font(.system(size: 10, weight: .bold).monospacedDigit())
+                            .foregroundColor(m.healthLevel(settings: viewModel.settings).onSoftColor)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(m.healthLevel(settings: viewModel.settings).softFill))
+                    }
+                }
+
+                HStack(spacing: 6) {
+                    Button {
+                        onOpenDesktop()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 9.5, weight: .bold))
+                            Text("Buka Dashboard")
+                        }
+                        .font(.system(size: 10.5, weight: .bold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(
+                            RoundedRectangle(cornerRadius: MacPulseTheme.Radius.badge, style: .continuous)
+                                .fill(MacPulseTheme.accentGradient)
+                        )
+                        .foregroundColor(.white)
+                    }
+                    .buttonStyle(InteractiveTileButtonStyle())
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .mpHeroCard(tint: arcPrimary, padding: 13, cornerRadius: MacPulseTheme.Radius.card)
+    }
+
+    private var popoverControlGrid: some View {
+        let batt = viewModel.batterySnapshot
+        return LazyVGrid(
+            columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)],
+            spacing: 8
+        ) {
+            Button {
+                if viewModel.isAwakeActive {
+                    viewModel.stopAwake(reason: "Keep-Awake dimatikan.")
+                } else {
+                    viewModel.startAwake(durationMinutes: 60)
+                }
+            } label: {
+                popoverControlTile(
+                    icon: viewModel.isAwakeActive ? "cup.and.saucer.fill" : "moon.zzz.fill",
+                    title: viewModel.isAwakeActive ? "Awake Aktif" : "Keep-Awake",
+                    subtitle: viewModel.isAwakeActive
+                        ? (viewModel.awakeRemainingSeconds != nil ? ByteFormatting.formatDuration(seconds: viewModel.awakeRemainingSeconds!) : "Aktif")
+                        : "1 Jam",
+                    tint: MacPulseTheme.accentStroke,
+                    isActive: viewModel.isAwakeActive
+                )
+            }
+            .buttonStyle(InteractiveTileButtonStyle())
+
+            Button {
+                viewModel.selectedTab = .storage
+            } label: {
+                popoverControlTile(
+                    icon: "internaldrive.fill",
+                    title: "Storage SSD",
+                    subtitle: viewModel.diskSnapshot.map { "\(String(format: "%.0f%%", $0.usedPercent)) · \(ByteFormatting.formatGBCompact($0.rawFreeBytes))" } ?? "-",
+                    tint: viewModel.diskSnapshot?.healthLevel(settings: viewModel.settings).strokeColor ?? MacPulseTheme.accentStroke,
+                    isActive: false
+                )
+            }
+            .buttonStyle(InteractiveTileButtonStyle())
+
+            Button {
+                viewModel.selectedTab = .memory
+            } label: {
+                popoverControlTile(
+                    icon: "memorychip.fill",
+                    title: "Memori RAM",
+                    subtitle: viewModel.memorySnapshot.map { "Sisa \(ByteFormatting.format($0.freeBytes))" } ?? "-",
+                    tint: viewModel.memorySnapshot?.healthLevel(settings: viewModel.settings).strokeColor ?? MacPulseTheme.healthyStroke,
+                    isActive: false
+                )
+            }
+            .buttonStyle(InteractiveTileButtonStyle())
+
+            Button {
+                viewModel.selectedTab = .battery
+            } label: {
+                popoverControlTile(
+                    icon: batt?.isCharging == true ? "bolt.fill" : "battery.75percent",
+                    title: "Baterai",
+                    subtitle: batt?.isAvailable == true ? "\(batt!.chargePercent)% · \(ByteFormatting.formatWatts(batt!.watts))" : "Adaptor AC",
+                    tint: batt?.healthLevel(settings: viewModel.settings).strokeColor ?? MacPulseTheme.healthyStroke,
+                    isActive: false
+                )
+            }
+            .buttonStyle(InteractiveTileButtonStyle())
+        }
+    }
+
+    private func popoverControlTile(
+        icon: String,
+        title: String,
+        subtitle: String,
+        tint: Color,
+        isActive: Bool
+    ) -> some View {
+        HStack(spacing: 8) {
+            ZStack {
+                Circle()
+                    .fill(isActive ? Color.white.opacity(0.24) : tint.opacity(0.18))
+                    .frame(width: 30, height: 30)
+                Image(systemName: icon)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundColor(isActive ? .white : tint)
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                    .font(.system(size: 11.5, weight: .bold))
+                    .foregroundColor(isActive ? .white : MacPulseTheme.textPrimary)
+                    .lineLimit(1)
+                Text(subtitle)
+                    .font(.system(size: 9.5, weight: .medium).monospacedDigit())
+                    .foregroundColor(isActive ? Color.white.opacity(0.86) : MacPulseTheme.textSecondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: MacPulseTheme.Radius.card, style: .continuous)
+                .fill(isActive ? AnyShapeStyle(MacPulseTheme.accentGradient) : AnyShapeStyle(MacPulseTheme.popoverCard))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: MacPulseTheme.Radius.card, style: .continuous)
+                .strokeBorder(
+                    isActive ? AnyShapeStyle(Color.white.opacity(0.28)) : AnyShapeStyle(MacPulseTheme.specularBorderGradient),
+                    lineWidth: 0.85
+                )
+        )
+        .shadow(
+            color: isActive ? Color(red: 0.31, green: 0.28, blue: 0.90).opacity(0.30) : MacPulseTheme.cardShadow,
+            radius: isActive ? 8 : 4,
+            y: isActive ? 3 : 1
+        )
     }
 
     private var threePillarCard: some View {
@@ -1939,15 +2140,27 @@ struct PopoverView: View {
 
                         Divider().opacity(0.5)
 
-                        HStack {
-                            Toggle("Aktifkan Notifikasi", isOn: $viewModel.settings.notificationsEnabled)
-                                .font(.system(size: 11, weight: .medium))
-                            Spacer()
-                            Button("Tes") {
-                                viewModel.sendTestNotification()
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Toggle("Aktifkan Notifikasi", isOn: $viewModel.settings.notificationsEnabled)
+                                    .font(.system(size: 11, weight: .medium))
+                                Spacer()
+                                Button("Tes") {
+                                    viewModel.sendTestNotification()
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.mini)
                             }
-                            .buttonStyle(.bordered)
-                            .controlSize(.mini)
+                            if viewModel.settings.notificationsEnabled {
+                                Picker("", selection: $viewModel.settings.notificationDensity) {
+                                    ForEach(NotificationDensityMode.allCases) { mode in
+                                        Text(mode.rawValue).tag(mode)
+                                    }
+                                }
+                                .pickerStyle(.segmented)
+                                .labelsHidden()
+                                .controlSize(.small)
+                            }
                         }
                         .padding(10)
 

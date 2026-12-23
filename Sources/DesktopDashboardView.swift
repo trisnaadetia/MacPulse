@@ -8,13 +8,16 @@ struct DesktopDashboardView: View {
 
     var body: some View {
         ZStack {
+            AmbientAuroraBackdrop(healthLevel: viewModel.overallHealth)
+
             HStack(spacing: 0) {
                 sidebarPane
-                Divider().opacity(0.6)
+                    .padding(.top, isPreviewMode ? 12 : 34)
+                    .padding(.leading, 12)
+                    .padding(.bottom, 12)
                 detailPane
             }
             .frame(minWidth: 940, maxWidth: .infinity, minHeight: 620, maxHeight: .infinity)
-            .background(MacPulseTheme.canvas)
 
             if let candidate = viewModel.pendingTrashCandidate {
                 trashConfirmationOverlay(candidate: candidate)
@@ -85,31 +88,41 @@ struct DesktopDashboardView: View {
     // MARK: - Grouped Precision Sidebar
 
     private var sidebarPane: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 13) {
             HStack(spacing: 10) {
-                MacPulseBrandMark(size: 32)
+                MacPulseBrandMark(size: 36)
 
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("MacPulse")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundColor(MacPulseTheme.textPrimary)
-                    Text("Desktop Suite v3.1")
-                        .font(.system(size: 10.5))
+                VStack(alignment: .leading, spacing: 1.5) {
+                    HStack(spacing: 5) {
+                        Text("MacPulse")
+                            .font(.system(size: 15.5, weight: .bold))
+                            .foregroundColor(MacPulseTheme.textPrimary)
+                        Text("v4.0")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 5.5)
+                            .padding(.vertical, 1.5)
+                            .background(
+                                Capsule().fill(MacPulseTheme.accentGradient)
+                            )
+                    }
+                    Text("Pro Bento Suite")
+                        .font(.system(size: 10.5, weight: .medium))
                         .foregroundColor(MacPulseTheme.textSecondary)
                 }
                 Spacer()
             }
-            .padding(.top, isPreviewMode ? 18 : 38)
+            .padding(.top, 14)
             .padding(.horizontal, 14)
 
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 13) {
                 ForEach(DesktopNavGroup.allCases) { group in
                     let groupTabs = DesktopTab.allCases.filter { $0.group == group }
                     VStack(alignment: .leading, spacing: 3) {
                         Text(group.rawValue.uppercased())
-                            .font(.system(size: 10, weight: .semibold))
-                            .tracking(0.6)
-                            .foregroundColor(MacPulseTheme.textSecondary)
+                            .font(.system(size: 9.5, weight: .bold))
+                            .tracking(0.8)
+                            .foregroundColor(MacPulseTheme.textSecondary.opacity(0.85))
                             .padding(.horizontal, 10)
                             .padding(.bottom, 2)
 
@@ -124,36 +137,50 @@ struct DesktopDashboardView: View {
             Spacer()
 
             VStack(alignment: .leading, spacing: 8) {
-                Divider().opacity(0.5)
-                    .padding(.bottom, 2)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 7) {
+                        Circle()
+                            .fill(viewModel.overallHealth.strokeColor)
+                            .frame(width: 7.5, height: 7.5)
+                            .shadow(color: viewModel.overallHealth.strokeColor.opacity(0.55), radius: 3.5)
+                        Text("Skor \(viewModel.liveHealthScore)")
+                            .font(.system(size: 11.5, weight: .bold, design: .rounded).monospacedDigit())
+                            .foregroundColor(MacPulseTheme.textPrimary)
+                        Text("· \(viewModel.overallHealth.label)")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundColor(viewModel.overallHealth.onSoftColor)
+                        Spacer()
+                        if let last = viewModel.lastLivePoll {
+                            Text(last.formatted(date: .omitted, time: .shortened))
+                                .font(.system(size: 9.5).monospacedDigit())
+                                .foregroundColor(MacPulseTheme.textSecondary)
+                        }
+                    }
 
-                HStack(spacing: 6) {
-                    Image(systemName: viewModel.overallHealth == .healthy ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(viewModel.overallHealth.onSoftColor)
-                    Text("Kesehatan: \(viewModel.overallHealth.label)")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(MacPulseTheme.textPrimary)
-                    Spacer()
-                    if let last = viewModel.lastLivePoll {
-                        Text(last.formatted(date: .omitted, time: .shortened))
-                            .font(.system(size: 10).monospacedDigit())
-                            .foregroundColor(MacPulseTheme.textSecondary)
+                    if viewModel.isAwakeActive {
+                        HStack(spacing: 5) {
+                            Image(systemName: "cup.and.saucer.fill")
+                                .font(.system(size: 9.5))
+                                .foregroundColor(MacPulseTheme.accent)
+                            Text(viewModel.awakeRemainingSeconds != nil
+                                 ? "Awake \(ByteFormatting.formatDuration(seconds: viewModel.awakeRemainingSeconds!))"
+                                 : "Awake aktif")
+                                .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                                .foregroundColor(MacPulseTheme.accentOnSoft)
+                            Spacer()
+                            if viewModel.smartContextState.activeProfile != .normal {
+                                Text(viewModel.smartContextState.activeProfile.rawValue)
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                    .foregroundColor(MacPulseTheme.textSecondary)
+                            }
+                        }
                     }
                 }
-
-                if viewModel.isAwakeActive {
-                    HStack(spacing: 6) {
-                        Image(systemName: "cup.and.saucer.fill")
-                            .font(.system(size: 10.5))
-                            .foregroundColor(MacPulseTheme.accent)
-                        Text(viewModel.awakeRemainingSeconds != nil
-                             ? "Awake \(ByteFormatting.formatDuration(seconds: viewModel.awakeRemainingSeconds!))"
-                             : "Awake aktif")
-                            .font(.system(size: 10.5, weight: .medium).monospacedDigit())
-                            .foregroundColor(MacPulseTheme.accent)
-                    }
-                }
+                .padding(10)
+                .background(
+                    RoundedRectangle(cornerRadius: MacPulseTheme.Radius.control, style: .continuous)
+                        .fill(MacPulseTheme.controlFill)
+                )
 
                 Button {
                     viewModel.refreshAll(forceHistoryLog: true)
@@ -171,68 +198,129 @@ struct DesktopDashboardView: View {
                             .font(.system(size: 11, weight: .semibold))
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
+                    .padding(.vertical, 7)
                     .background(
                         RoundedRectangle(cornerRadius: MacPulseTheme.Radius.control, style: .continuous)
                             .fill(MacPulseTheme.card)
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: MacPulseTheme.Radius.control, style: .continuous)
-                            .strokeBorder(MacPulseTheme.border, lineWidth: 0.8)
+                            .strokeBorder(MacPulseTheme.specularBorderGradient, lineWidth: 0.85)
                     )
                     .foregroundColor(MacPulseTheme.textPrimary)
                 }
                 .buttonStyle(InteractiveTileButtonStyle())
                 .keyboardShortcut("r", modifiers: [.command])
             }
-            .padding(.horizontal, 14)
-            .padding(.bottom, 14)
+            .padding(.horizontal, 12)
+            .padding(.bottom, 12)
         }
-        .frame(width: 228)
-        .background(sidebarBackground)
-    }
-
-    @ViewBuilder
-    private var sidebarBackground: some View {
-        if isPreviewMode {
-            MacPulseTheme.sidebar
-        } else {
-            VisualEffectBackground(material: .sidebar, blendingMode: .behindWindow)
-        }
+        .frame(width: 248)
+        .background(
+            RoundedRectangle(cornerRadius: MacPulseTheme.Radius.card, style: .continuous)
+                .fill(MacPulseTheme.sidebar)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: MacPulseTheme.Radius.card, style: .continuous)
+                .strokeBorder(MacPulseTheme.specularBorderGradient, lineWidth: 0.9)
+        )
+        .shadow(color: MacPulseTheme.cardShadow, radius: 14, x: 0, y: 6)
     }
 
     private func sidebarRowButton(tab: DesktopTab) -> some View {
         let isSelected = viewModel.desktopTab == tab
+        let orbColor = MacPulseTheme.tabColor(for: tab)
         return Button {
             viewModel.desktopTab = tab
             handleDesktopTabAppear(tab)
         } label: {
-            HStack(spacing: 8) {
-                RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                    .fill(isSelected ? MacPulseTheme.accent : Color.clear)
-                    .frame(width: 3, height: 18)
-
-                Image(systemName: tab.systemImage)
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundColor(isSelected ? MacPulseTheme.accentOnSoft : MacPulseTheme.textSecondary)
-                    .frame(width: 18)
+            HStack(spacing: 9) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(isSelected ? orbColor : orbColor.opacity(0.16))
+                        .frame(width: 24, height: 24)
+                    Image(systemName: tab.systemImage)
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundColor(isSelected ? .white : orbColor)
+                }
+                .shadow(color: isSelected ? orbColor.opacity(0.40) : Color.clear, radius: 4, y: 1)
 
                 Text(tab.rawValue)
-                    .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
-                    .foregroundColor(isSelected ? MacPulseTheme.accentOnSoft : MacPulseTheme.textPrimary)
+                    .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
+                    .foregroundColor(isSelected ? MacPulseTheme.textPrimary : MacPulseTheme.textSecondary)
                     .lineLimit(1)
 
-                Spacer()
+                Spacer(minLength: 3)
+
+                sidebarBadge(for: tab, isSelected: isSelected)
             }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 7)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5.5)
             .background(
                 RoundedRectangle(cornerRadius: MacPulseTheme.Radius.control, style: .continuous)
                     .fill(isSelected ? MacPulseTheme.accentSoftFill : Color.clear)
             )
+            .overlay(
+                RoundedRectangle(cornerRadius: MacPulseTheme.Radius.control, style: .continuous)
+                    .strokeBorder(isSelected ? orbColor.opacity(0.32) : Color.clear, lineWidth: 0.85)
+            )
         }
         .buttonStyle(.plain)
         .keyboardShortcut(tab.shortcutDigit, modifiers: [.command])
+    }
+
+    @ViewBuilder
+    private func sidebarBadge(for tab: DesktopTab, isSelected: Bool) -> some View {
+        switch tab {
+        case .cleaner:
+            let reclaim = viewModel.totalReclaimableBytes
+            if reclaim >= 500_000_000 {
+                Text(ByteFormatting.formatGBCompact(reclaim))
+                    .font(.system(size: 9.5, weight: .bold).monospacedDigit())
+                    .foregroundColor(MacPulseTheme.healthy)
+                    .padding(.horizontal, 5.5)
+                    .padding(.vertical, 1.5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+                            .fill(MacPulseTheme.healthySoftFill)
+                    )
+            }
+        case .telemetry:
+            let leakCount = viewModel.memoryLeakSuspects.count
+            if leakCount > 0 {
+                Text("\(leakCount) leak")
+                    .font(.system(size: 9.5, weight: .bold).monospacedDigit())
+                    .foregroundColor(MacPulseTheme.warningOnSoft)
+                    .padding(.horizontal, 5.5)
+                    .padding(.vertical, 1.5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+                            .fill(MacPulseTheme.warningSoftFill)
+                    )
+            }
+        case .developer:
+            let devPorts = viewModel.listeningPorts.filter(\.isCommonDevPort).count
+            if devPorts > 0 {
+                Text("\(devPorts)")
+                    .font(.system(size: 9.5, weight: .bold).monospacedDigit())
+                    .foregroundColor(isSelected ? MacPulseTheme.accentOnSoft : MacPulseTheme.textSecondary)
+                    .padding(.horizontal, 5.5)
+                    .padding(.vertical, 1.5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+                            .fill(isSelected ? MacPulseTheme.accentStroke.opacity(0.20) : MacPulseTheme.controlFill)
+                    )
+            }
+        case .focus:
+            if viewModel.isAwakeActive {
+                Circle()
+                    .fill(MacPulseTheme.accentStroke)
+                    .frame(width: 6.5, height: 6.5)
+                    .shadow(color: MacPulseTheme.accentStroke.opacity(0.55), radius: 3)
+            }
+        default:
+            EmptyView()
+        }
     }
 
     private func handleDesktopTabAppear(_ tab: DesktopTab) {
@@ -266,7 +354,6 @@ struct DesktopDashboardView: View {
     private var detailPane: some View {
         VStack(spacing: 0) {
             detailHeader
-            Divider().opacity(0.6)
 
             Group {
                 switch viewModel.desktopTab {
@@ -295,25 +382,29 @@ struct DesktopDashboardView: View {
     }
 
     private var detailHeader: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             Text(viewModel.desktopTab.rawValue)
                 .font(.system(size: 17, weight: .bold))
                 .foregroundColor(MacPulseTheme.textPrimary)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
 
-            Spacer()
+            Spacer(minLength: 6)
 
             Button {
                 viewModel.openCommandPalette()
             } label: {
-                HStack(spacing: 5) {
+                HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundColor(MacPulseTheme.textSecondary)
-                    Text("Aksi Cepat")
+                    Text("Cari fitur atau aksi...")
                         .font(.system(size: 10.5, weight: .medium))
                         .foregroundColor(MacPulseTheme.textSecondary)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
                     Text("⌘K")
-                        .font(.system(size: 10, weight: .bold))
+                        .font(.system(size: 9.5, weight: .bold))
                         .foregroundColor(MacPulseTheme.accentOnSoft)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1.5)
@@ -321,15 +412,17 @@ struct DesktopDashboardView: View {
                             RoundedRectangle(cornerRadius: 4, style: .continuous)
                                 .fill(MacPulseTheme.accentSoftFill)
                         )
+                        .fixedSize(horizontal: true, vertical: false)
                 }
                 .padding(.horizontal, 9)
-                .padding(.vertical, 4)
+                .frame(minWidth: 132, idealWidth: 184, maxWidth: 210)
+                .frame(height: 28)
                 .background(
-                    RoundedRectangle(cornerRadius: MacPulseTheme.Radius.badge, style: .continuous)
-                        .fill(MacPulseTheme.card)
+                    RoundedRectangle(cornerRadius: MacPulseTheme.Radius.control, style: .continuous)
+                        .fill(MacPulseTheme.controlFill)
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: MacPulseTheme.Radius.badge, style: .continuous)
+                    RoundedRectangle(cornerRadius: MacPulseTheme.Radius.control, style: .continuous)
                         .strokeBorder(MacPulseTheme.border, lineWidth: 0.8)
                 )
             }
@@ -338,13 +431,19 @@ struct DesktopDashboardView: View {
             .accessibilityLabel("Buka Command Palette")
 
             if let cpu = viewModel.cpuSnapshot {
-                headerBadge(label: "CPU", value: String(format: "%.0f%%", cpu.totalPercent), color: MacPulseTheme.accentStroke)
+                headerBadge(label: "CPU", value: String(format: "%.0f%%", cpu.totalPercent), color: MacPulseTheme.accentStroke) {
+                    viewModel.desktopTab = .telemetry
+                }
             }
             if let mem = viewModel.memorySnapshot {
-                headerBadge(label: "RAM", value: String(format: "%.0f%%", mem.usedPercent), color: mem.healthLevel(settings: viewModel.settings).strokeColor)
+                headerBadge(label: "RAM", value: String(format: "%.0f%%", mem.usedPercent), color: mem.healthLevel(settings: viewModel.settings).strokeColor) {
+                    viewModel.desktopTab = .telemetry
+                }
             }
             if let disk = viewModel.diskSnapshot {
-                headerBadge(label: "SSD Bebas", value: ByteFormatting.format(disk.rawFreeBytes), color: disk.healthLevel(settings: viewModel.settings).strokeColor)
+                headerBadge(label: "SSD Bebas", value: ByteFormatting.format(disk.rawFreeBytes), color: disk.healthLevel(settings: viewModel.settings).strokeColor) {
+                    viewModel.desktopTab = .storage
+                }
             }
         }
         .padding(.horizontal, 20)
@@ -352,300 +451,654 @@ struct DesktopDashboardView: View {
         .padding(.bottom, 12)
     }
 
-    private func headerBadge(label: String, value: String, color: Color) -> some View {
-        HStack(spacing: 6) {
-            Circle()
-                .fill(color)
-                .frame(width: 5.5, height: 5.5)
-            Text(label)
-                .font(.system(size: 10.5, weight: .medium))
-                .foregroundColor(MacPulseTheme.textSecondary)
-            Text(value)
-                .font(.system(size: 11, weight: .bold).monospacedDigit())
-                .foregroundColor(MacPulseTheme.textPrimary)
+    private func headerBadge(label: String, value: String, color: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(color)
+                    .frame(width: 6, height: 6)
+                    .shadow(color: color.opacity(0.45), radius: 2.5)
+                Text(label)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundColor(MacPulseTheme.textSecondary)
+                    .lineLimit(1)
+                Text(value)
+                    .font(.system(size: 11, weight: .bold).monospacedDigit())
+                    .foregroundColor(MacPulseTheme.textPrimary)
+                    .lineLimit(1)
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.horizontal, 9)
+            .frame(height: 28)
+            .background(
+                RoundedRectangle(cornerRadius: MacPulseTheme.Radius.control, style: .continuous)
+                    .fill(MacPulseTheme.card)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: MacPulseTheme.Radius.control, style: .continuous)
+                    .strokeBorder(MacPulseTheme.specularBorderGradient, lineWidth: 0.8)
+            )
         }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 4.5)
-        .background(
-            RoundedRectangle(cornerRadius: MacPulseTheme.Radius.badge, style: .continuous)
-                .fill(MacPulseTheme.card)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: MacPulseTheme.Radius.badge, style: .continuous)
-                .strokeBorder(MacPulseTheme.border, lineWidth: 0.8)
-        )
+        .buttonStyle(InteractiveTileButtonStyle())
     }
 
     // MARK: - 1. Ringkasan Prioritas (Asymmetric Hero + Vitals)
 
     private var desktopOverviewTab: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                if !viewModel.activeAnomalies.isEmpty {
-                    VStack(spacing: 7) {
-                        ForEach(viewModel.activeAnomalies) { anomaly in
-                            HStack(spacing: 10) {
-                                Image(systemName: anomaly.severity == .critical ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill")
-                                    .font(.system(size: 14, weight: .bold))
-                                    .foregroundColor(anomaly.severity.onSoftColor)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(anomaly.title)
-                                        .font(.system(size: 12, weight: .bold))
-                                        .foregroundColor(MacPulseTheme.textPrimary)
-                                    Text(anomaly.detail)
-                                        .font(.system(size: 10.5))
-                                        .foregroundColor(MacPulseTheme.textSecondary)
-                                        .lineLimit(2)
-                                }
-                                Spacer()
-                                Button(anomaly.actionLabel) {
-                                    viewModel.desktopTab = anomaly.targetTab
-                                }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
+        GeometryReader { geo in
+            let availW = geo.size.width
+            let isWideOverview = availW >= 820
+            let isFourColDock = availW >= 840
+            let isSideBySideCharts = availW >= 640
+            let vitalsWidth = min(352, max(308, availW * 0.39))
 
-                                Button {
-                                    viewModel.dismissAnomaly(id: anomaly.id)
-                                } label: {
-                                    Image(systemName: "xmark")
-                                        .font(.system(size: 10.5, weight: .semibold))
-                                        .foregroundColor(MacPulseTheme.textSecondary)
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("Tutup peringatan \(anomaly.title)")
-                            }
-                            .padding(11)
-                            .background(
-                                RoundedRectangle(cornerRadius: MacPulseTheme.Radius.card, style: .continuous)
-                                    .fill(anomaly.severity.softFill)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: MacPulseTheme.Radius.card, style: .continuous)
-                                    .strokeBorder(anomaly.severity.strokeColor.opacity(0.28), lineWidth: 0.8)
-                            )
-                        }
-                    }
-                }
-
-                HStack(alignment: .top, spacing: 12) {
-                    primaryPriorityHeroCard
-                        .frame(maxWidth: .infinity)
-
-                    VStack(spacing: 8) {
-                        let memLvl = viewModel.memorySnapshot?.healthLevel(settings: viewModel.settings) ?? .healthy
-                        vitalSummaryRow(
-                            title: "Memori RAM",
-                            metric: viewModel.memorySnapshot.map { "\(String(format: "%.0f%%", $0.usedPercent)) · Sisa \(ByteFormatting.format($0.freeBytes))" } ?? "-",
-                            detail: "Swap SSD: \(ByteFormatting.format(viewModel.memorySnapshot?.swapUsedBytes ?? 0))",
-                            icon: "memorychip.fill",
-                            statusColor: memLvl.strokeColor,
-                            statusSoftFill: memLvl.softFill
-                        ) { viewModel.desktopTab = .telemetry }
-
-                        let therm = viewModel.memorySnapshot?.thermal ?? .nominal
-                        vitalSummaryRow(
-                            title: "Prosesor & Thermal",
-                            metric: viewModel.cpuSnapshot.map { String(format: "%.0f%% (%d Core)", $0.totalPercent, $0.coreCount) } ?? "-",
-                            detail: "Thermal: \(therm.label)",
-                            icon: "cpu",
-                            statusColor: therm == .nominal ? MacPulseTheme.healthyStroke : (therm == .critical ? MacPulseTheme.criticalStroke : MacPulseTheme.warningStroke),
-                            statusSoftFill: therm == .nominal ? MacPulseTheme.healthySoftFill : (therm == .critical ? MacPulseTheme.criticalSoftFill : MacPulseTheme.warningSoftFill)
-                        ) { viewModel.desktopTab = .telemetry }
-
-                        let batt = viewModel.batterySnapshot
-                        let battLvl = batt?.healthLevel(settings: viewModel.settings) ?? .healthy
-                        vitalSummaryRow(
-                            title: "Baterai & Daya",
-                            metric: batt?.isAvailable == true ? "\(batt!.chargePercent)% · \(ByteFormatting.formatWatts(batt!.watts))" : "Adaptor AC",
-                            detail: batt?.isAvailable == true ? "Sehat \(batt!.healthPercent)% · \(batt!.cycleCount) siklus" : "Baterai tidak terdeteksi",
-                            icon: "battery.75percent",
-                            statusColor: battLvl.strokeColor,
-                            statusSoftFill: battLvl.softFill
-                        ) { viewModel.desktopTab = .battery }
-                    }
-                    .frame(width: 312)
-                }
-
-                HStack(spacing: 12) {
-                    MultiSeriesLiveChart(
-                        title: "CPU & RAM",
-                        primaryPoints: viewModel.cpuHistory,
-                        primaryLabel: "CPU",
-                        primaryColor: MacPulseTheme.accentStroke,
-                        secondaryPoints: viewModel.ramHistory,
-                        secondaryLabel: "RAM",
-                        secondaryColor: MacPulseTheme.healthyStroke,
-                        fixedMinY: 0,
-                        fixedMaxY: 100,
-                        valueFormatter: { String(format: "%.0f%%", $0) },
-                        chartHeight: 132
-                    )
-
-                    MultiSeriesLiveChart(
-                        title: "Jaringan",
-                        primaryPoints: viewModel.netDownHistory,
-                        primaryLabel: "Down",
-                        primaryColor: MacPulseTheme.accentStroke,
-                        secondaryPoints: viewModel.netUpHistory,
-                        secondaryLabel: "Up",
-                        secondaryColor: MacPulseTheme.secondarySeries,
-                        fixedMinY: 0,
-                        fixedMaxY: nil,
-                        valueFormatter: { ByteFormatting.formatBytesPerSec($0) },
-                        chartHeight: 132
-                    )
-                }
-
-                HStack(spacing: 12) {
-                    HStack(spacing: 10) {
-                        ZStack {
-                            RoundedRectangle(cornerRadius: MacPulseTheme.Radius.control, style: .continuous)
-                                .fill(viewModel.isAwakeActive ? MacPulseTheme.accentSoftFill : MacPulseTheme.controlFill)
-                                .frame(width: 34, height: 34)
-                            Image(systemName: viewModel.isAwakeActive ? "cup.and.saucer.fill" : "moon.zzz.fill")
-                                .foregroundColor(viewModel.isAwakeActive ? MacPulseTheme.accentOnSoft : MacPulseTheme.textSecondary)
-                        }
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(viewModel.isAwakeActive ? "Keep-Awake Aktif" : "Mode Tidur Normal")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundColor(MacPulseTheme.textPrimary)
-                                .lineLimit(1)
-                            Text(viewModel.isAwakeActive
-                                 ? (viewModel.awakeRemainingSeconds != nil ? "Sisa \(ByteFormatting.formatDuration(seconds: viewModel.awakeRemainingSeconds!))" : "Tanpa batas waktu")
-                                 : "Jaga Mac tetap aktif saat build")
-                                .font(.system(size: 10.5))
-                                .foregroundColor(MacPulseTheme.textSecondary)
-                                .lineLimit(1)
-                        }
-                        Spacer(minLength: 6)
-                        if viewModel.isAwakeActive {
-                            Button("Matikan") { viewModel.stopAwake(reason: "Keep-Awake dimatikan.") }
-                                .buttonStyle(.borderedProminent)
-                                .tint(MacPulseTheme.accentSolidFill)
-                                .controlSize(.small)
-                        } else {
-                            Button("30m") { viewModel.startAwake(durationMinutes: 30) }
-                                .buttonStyle(.bordered).controlSize(.small)
-                            Button("1 Jam") { viewModel.startAwake(durationMinutes: 60) }
-                                .buttonStyle(.bordered).controlSize(.small)
-                        }
-                    }
-                    .frame(minHeight: 36)
-                    .mpCard(padding: 12, cornerRadius: MacPulseTheme.Radius.card)
-
-                    HStack(spacing: 10) {
-                        ZStack {
-                            RoundedRectangle(cornerRadius: MacPulseTheme.Radius.control, style: .continuous)
-                                .fill(MacPulseTheme.accentSoftFill)
-                                .frame(width: 34, height: 34)
-                            Image(systemName: "terminal.fill")
-                                .foregroundColor(MacPulseTheme.accentOnSoft)
-                        }
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Developer Radar")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundColor(MacPulseTheme.textPrimary)
-                                .lineLimit(1)
-                            Text("\(viewModel.listeningPorts.filter(\.isCommonDevPort).count) port dev · \(viewModel.devArtifacts.count) artefak")
-                                .font(.system(size: 10.5))
-                                .foregroundColor(MacPulseTheme.textSecondary)
-                                .lineLimit(1)
-                        }
-                        Spacer(minLength: 6)
-                        Button("Buka Panel") { viewModel.desktopTab = .developer }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                    }
-                    .frame(minHeight: 36)
-                    .mpCard(padding: 12, cornerRadius: MacPulseTheme.Radius.card)
-                }
-
-                HStack(alignment: .top, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Text("Folder Terbesar di Mac")
-                                .font(.system(size: 12.5, weight: .semibold))
-                                .foregroundColor(MacPulseTheme.textPrimary)
-                            Spacer()
-                            Button("Jelajahi") { viewModel.desktopTab = .storage }
-                                .buttonStyle(.plain)
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundColor(MacPulseTheme.accent)
-                        }
-                        if viewModel.folders.isEmpty {
-                            Text("Memindai folder...")
-                                .font(.caption)
-                                .foregroundColor(MacPulseTheme.textSecondary)
-                        } else {
-                            ForEach(viewModel.folders.prefix(4)) { item in
-                                HStack(spacing: 8) {
-                                    Image(systemName: item.category.systemImage)
-                                        .foregroundColor(item.category.tintColor)
-                                        .frame(width: 18)
-                                    Text(item.name)
-                                        .font(.system(size: 11.5, weight: .medium))
-                                        .foregroundColor(MacPulseTheme.textPrimary)
-                                        .lineLimit(1)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if !viewModel.activeAnomalies.isEmpty {
+                        VStack(spacing: 7) {
+                            ForEach(viewModel.activeAnomalies) { anomaly in
+                                HStack(spacing: 10) {
+                                    Image(systemName: anomaly.severity == .critical ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill")
+                                        .font(.system(size: 14, weight: .bold))
+                                        .foregroundColor(anomaly.severity.onSoftColor)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(anomaly.title)
+                                            .font(.system(size: 12, weight: .bold))
+                                            .foregroundColor(MacPulseTheme.textPrimary)
+                                        Text(anomaly.detail)
+                                            .font(.system(size: 10.5))
+                                            .foregroundColor(MacPulseTheme.textSecondary)
+                                            .lineLimit(2)
+                                    }
                                     Spacer()
-                                    Text(ByteFormatting.format(item.sizeBytes))
-                                        .font(.system(size: 11.5, weight: .bold).monospacedDigit())
-                                        .foregroundColor(MacPulseTheme.textPrimary)
+                                    Button(anomaly.actionLabel) {
+                                        viewModel.desktopTab = anomaly.targetTab
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+
                                     Button {
-                                        viewModel.revealInFinder(path: item.path)
+                                        viewModel.dismissAnomaly(id: anomaly.id)
                                     } label: {
-                                        Image(systemName: "arrow.up.forward.square")
-                                            .font(.system(size: 11.5))
+                                        Image(systemName: "xmark")
+                                            .font(.system(size: 10.5, weight: .semibold))
                                             .foregroundColor(MacPulseTheme.textSecondary)
                                     }
                                     .buttonStyle(.plain)
-                                    .accessibilityLabel("Buka \(item.name) di Finder")
+                                    .accessibilityLabel("Tutup peringatan \(anomaly.title)")
                                 }
-                                .padding(.vertical, 3)
+                                .padding(11)
+                                .background(
+                                    RoundedRectangle(cornerRadius: MacPulseTheme.Radius.card, style: .continuous)
+                                        .fill(anomaly.severity.softFill)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: MacPulseTheme.Radius.card, style: .continuous)
+                                        .strokeBorder(anomaly.severity.strokeColor.opacity(0.28), lineWidth: 0.8)
+                                )
                             }
                         }
                     }
-                    .mpCard(padding: 13, cornerRadius: MacPulseTheme.Radius.card)
 
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Text("Proses Terboros RAM")
-                                .font(.system(size: 12.5, weight: .semibold))
-                                .foregroundColor(MacPulseTheme.textPrimary)
-                            Spacer()
-                            Button("Kelola") { viewModel.desktopTab = .telemetry }
-                                .buttonStyle(.plain)
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundColor(MacPulseTheme.accent)
+                    if isWideOverview {
+                        HStack(alignment: .top, spacing: 14) {
+                            bentoHealthHeroCard
+                                .frame(maxWidth: .infinity)
+
+                            bentoVitalsGrid(columns: 2)
+                                .frame(width: vitalsWidth)
                         }
-                        if viewModel.topProcesses.isEmpty {
-                            Text("Tidak ada proses terdeteksi.")
-                                .font(.caption)
-                                .foregroundColor(MacPulseTheme.textSecondary)
-                        } else {
-                            ForEach(viewModel.topProcesses.prefix(4)) { proc in
-                                HStack(spacing: 8) {
-                                    desktopProcessIcon(proc: proc, size: 18)
-                                    Text(proc.name)
-                                        .font(.system(size: 11.5, weight: .medium))
-                                        .foregroundColor(MacPulseTheme.textPrimary)
-                                        .lineLimit(1)
-                                    Spacer()
-                                    Text(String(format: "%.1f%% CPU", proc.cpuPercent))
-                                        .font(.system(size: 10.5).monospacedDigit())
-                                        .foregroundColor(MacPulseTheme.textSecondary)
-                                    Text(ByteFormatting.format(proc.memoryBytes))
-                                        .font(.system(size: 11.5, weight: .bold).monospacedDigit())
-                                        .foregroundColor(MacPulseTheme.textPrimary)
-                                }
-                                .padding(.vertical, 3)
-                            }
+                    } else {
+                        VStack(spacing: 12) {
+                            bentoHealthHeroCard
+                                .frame(maxWidth: .infinity)
+
+                            bentoVitalsGrid(columns: 4)
+                                .frame(maxWidth: .infinity)
                         }
                     }
-                    .mpCard(padding: 13, cornerRadius: MacPulseTheme.Radius.card)
+
+                    controlCenterQuickDock(fourColumns: isFourColDock)
+
+                    if isSideBySideCharts {
+                        HStack(spacing: 12) {
+                            overviewCPUChart
+                            overviewNetworkChart
+                        }
+                    } else {
+                        VStack(spacing: 12) {
+                            overviewCPUChart
+                            overviewNetworkChart
+                        }
+                    }
+
+                    if isSideBySideCharts {
+                        HStack(alignment: .top, spacing: 12) {
+                            overviewTopFoldersCard
+                            overviewTopProcessesCard
+                        }
+                    } else {
+                        VStack(spacing: 12) {
+                            overviewTopFoldersCard
+                            overviewTopProcessesCard
+                        }
+                    }
+                }
+                .padding(18)
+            }
+        }
+    }
+
+    private var overviewCPUChart: some View {
+        MultiSeriesLiveChart(
+            title: "CPU & RAM",
+            primaryPoints: viewModel.cpuHistory,
+            primaryLabel: "CPU",
+            primaryColor: MacPulseTheme.accentStroke,
+            secondaryPoints: viewModel.ramHistory,
+            secondaryLabel: "RAM",
+            secondaryColor: MacPulseTheme.healthyStroke,
+            fixedMinY: 0,
+            fixedMaxY: 100,
+            valueFormatter: { String(format: "%.0f%%", $0) },
+            chartHeight: 122
+        )
+    }
+
+    private var overviewNetworkChart: some View {
+        MultiSeriesLiveChart(
+            title: "Jaringan",
+            primaryPoints: viewModel.netDownHistory,
+            primaryLabel: "Down",
+            primaryColor: MacPulseTheme.accentStroke,
+            secondaryPoints: viewModel.netUpHistory,
+            secondaryLabel: "Up",
+            secondaryColor: MacPulseTheme.secondarySeries,
+            fixedMinY: 0,
+            fixedMaxY: nil,
+            valueFormatter: { ByteFormatting.formatBytesPerSec($0) },
+            chartHeight: 122
+        )
+    }
+
+    private var overviewTopFoldersCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Folder Terbesar di Mac")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundColor(MacPulseTheme.textPrimary)
+                Spacer()
+                Button("Jelajahi") { viewModel.desktopTab = .storage }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(MacPulseTheme.accent)
+            }
+            if viewModel.folders.isEmpty {
+                Text("Memindai folder...")
+                    .font(.caption)
+                    .foregroundColor(MacPulseTheme.textSecondary)
+            } else {
+                let topFolders = Array(viewModel.folders.prefix(4))
+                let maxFolderBytes = max(1, topFolders.map(\.sizeBytes).max() ?? 1)
+                VStack(spacing: 0) {
+                    ForEach(Array(topFolders.enumerated()), id: \.element.id) { idx, item in
+                        let ratio = min(1.0, max(0.04, Double(item.sizeBytes) / Double(maxFolderBytes)))
+                        VStack(spacing: 5) {
+                            HStack(spacing: 8) {
+                                Image(systemName: item.category.systemImage)
+                                    .foregroundColor(item.category.tintColor)
+                                    .frame(width: 18)
+                                Text(item.name)
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundColor(MacPulseTheme.textPrimary)
+                                    .lineLimit(1)
+                                Spacer()
+                                Text(ByteFormatting.format(item.sizeBytes))
+                                    .font(.system(size: 11.5, weight: .bold).monospacedDigit())
+                                    .foregroundColor(MacPulseTheme.textPrimary)
+                                Button {
+                                    viewModel.revealInFinder(path: item.path)
+                                } label: {
+                                    Image(systemName: "arrow.up.forward.square")
+                                        .font(.system(size: 11.5))
+                                        .foregroundColor(MacPulseTheme.textSecondary)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Buka \(item.name) di Finder")
+                            }
+                            GeometryReader { geo in
+                                ZStack(alignment: .leading) {
+                                    Capsule().fill(MacPulseTheme.gaugeTrack)
+                                    Capsule()
+                                        .fill(item.category.tintColor.opacity(0.85))
+                                        .frame(width: geo.size.width * ratio)
+                                }
+                            }
+                            .frame(height: 3)
+                        }
+                        .padding(.vertical, 5.5)
+                        if idx < topFolders.count - 1 {
+                            Divider().opacity(0.45)
+                        }
+                    }
                 }
             }
-            .padding(18)
         }
+        .mpCard(padding: 13, cornerRadius: MacPulseTheme.Radius.card)
+    }
+
+    private var overviewTopProcessesCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Proses Terboros RAM")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundColor(MacPulseTheme.textPrimary)
+                Spacer()
+                Button("Kelola") { viewModel.desktopTab = .telemetry }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(MacPulseTheme.accent)
+            }
+            if viewModel.topProcesses.isEmpty {
+                Text("Tidak ada proses terdeteksi.")
+                    .font(.caption)
+                    .foregroundColor(MacPulseTheme.textSecondary)
+            } else {
+                let topProcs = Array(viewModel.topProcesses.prefix(4))
+                let maxProcBytes = max(1, topProcs.map(\.memoryBytes).max() ?? 1)
+                VStack(spacing: 0) {
+                    ForEach(Array(topProcs.enumerated()), id: \.element.id) { idx, proc in
+                        let ratio = min(1.0, max(0.04, Double(proc.memoryBytes) / Double(maxProcBytes)))
+                        VStack(spacing: 5) {
+                            HStack(spacing: 8) {
+                                desktopProcessIcon(proc: proc, size: 18)
+                                Text(proc.name)
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundColor(MacPulseTheme.textPrimary)
+                                    .lineLimit(1)
+                                Spacer()
+                                Text(String(format: "%.1f%% CPU", proc.cpuPercent))
+                                    .font(.system(size: 10.5).monospacedDigit())
+                                    .foregroundColor(MacPulseTheme.textSecondary)
+                                Text(ByteFormatting.format(proc.memoryBytes))
+                                    .font(.system(size: 11.5, weight: .bold).monospacedDigit())
+                                    .foregroundColor(MacPulseTheme.textPrimary)
+                            }
+                            GeometryReader { geo in
+                                ZStack(alignment: .leading) {
+                                    Capsule().fill(MacPulseTheme.gaugeTrack)
+                                    Capsule()
+                                        .fill(proc.isUserApp ? MacPulseTheme.accentStroke : MacPulseTheme.secondarySeries)
+                                        .frame(width: geo.size.width * ratio)
+                                }
+                            }
+                            .frame(height: 3)
+                        }
+                        .padding(.vertical, 5.5)
+                        if idx < topProcs.count - 1 {
+                            Divider().opacity(0.45)
+                        }
+                    }
+                }
+            }
+        }
+        .mpCard(padding: 13, cornerRadius: MacPulseTheme.Radius.card)
+    }
+
+    private var bentoHealthHeroCard: some View {
+        let lvl = viewModel.overallHealth
+        let score = viewModel.liveHealthScore
+        let arcPrimary = lvl == .healthy ? MacPulseTheme.healthyStroke : (lvl == .warning ? MacPulseTheme.warningStroke : MacPulseTheme.criticalStroke)
+        let arcSecondary = lvl == .healthy ? MacPulseTheme.accentStroke : (lvl == .warning ? MacPulseTheme.criticalStroke : Color(red: 0.96, green: 0.45, blue: 0.30))
+        let reclaim = viewModel.totalReclaimableBytes
+
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
+                Text("Kesehatan Sistem")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundColor(MacPulseTheme.textPrimary)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+
+                if let cpu = viewModel.cpuSnapshot, let mem = viewModel.memorySnapshot {
+                    Text("\(cpu.coreCount) Core · \(ByteFormatting.formatGBCompact(mem.totalBytes)) RAM")
+                        .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                        .foregroundColor(MacPulseTheme.textSecondary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2.5)
+                        .background(Capsule().fill(MacPulseTheme.controlFill))
+                }
+
+                Spacer(minLength: 6)
+
+                statusBadge(label: lvl.label, level: lvl)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+
+            HStack(spacing: 18) {
+                ArcScoreGauge(
+                    size: 132,
+                    lineWidth: 11,
+                    progress: Double(score) / 100.0,
+                    accentColor: arcPrimary,
+                    secondaryColor: arcSecondary,
+                    centerText: "\(score)",
+                    subtitle: "SKOR MAC",
+                    centerFontSize: 34
+                )
+
+                VStack(alignment: .leading, spacing: 7) {
+                    Text(viewModel.liveHealthSummaryText)
+                        .font(.system(size: 22, weight: .bold, design: .rounded))
+                        .foregroundColor(MacPulseTheme.textPrimary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+
+                    if let disk = viewModel.diskSnapshot, let mem = viewModel.memorySnapshot {
+                        Text("Sisa SSD \(ByteFormatting.format(disk.rawFreeBytes)) · RAM \(String(format: "%.0f%%", mem.usedPercent)) · Swap \(ByteFormatting.formatGBCompact(mem.swapUsedBytes))")
+                            .font(.system(size: 11.5).monospacedDigit())
+                            .foregroundColor(MacPulseTheme.textSecondary)
+                            .lineLimit(2)
+                    }
+
+                    HStack(spacing: 8) {
+                        Button {
+                            viewModel.desktopTab = .cleaner
+                            viewModel.cleanerSubTab = .smartClean
+                            viewModel.scanSystemJunk()
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "sparkles")
+                                    .font(.system(size: 11, weight: .bold))
+                                Text(reclaim >= 100_000_000 ? "Smart Clean · \(ByteFormatting.formatGBCompact(reclaim))" : "Smart Clean")
+                                    .lineLimit(1)
+                            }
+                            .fixedSize(horizontal: true, vertical: false)
+                            .font(.system(size: 11.5, weight: .bold))
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(
+                                RoundedRectangle(cornerRadius: MacPulseTheme.Radius.control, style: .continuous)
+                                    .fill(MacPulseTheme.accentGradient)
+                            )
+                            .foregroundColor(.white)
+                            .shadow(color: Color(red: 0.31, green: 0.28, blue: 0.90).opacity(0.36), radius: 7, y: 3)
+                        }
+                        .buttonStyle(InteractiveTileButtonStyle())
+
+                        Button {
+                            viewModel.desktopTab = .storage
+                        } label: {
+                            Text("Storage")
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
+                                .background(
+                                    RoundedRectangle(cornerRadius: MacPulseTheme.Radius.control, style: .continuous)
+                                        .fill(MacPulseTheme.controlFill)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: MacPulseTheme.Radius.control, style: .continuous)
+                                        .strokeBorder(MacPulseTheme.border, lineWidth: 0.85)
+                                )
+                                .foregroundColor(MacPulseTheme.textPrimary)
+                        }
+                        .buttonStyle(InteractiveTileButtonStyle())
+                    }
+                    .padding(.top, 2)
+                }
+            }
+
+            if let disk = viewModel.diskSnapshot {
+                CategoryStorageBar(snapshot: disk, folders: viewModel.folders)
+            }
+        }
+        .mpHeroCard(tint: arcPrimary, padding: 17, cornerRadius: MacPulseTheme.Radius.card)
+    }
+
+    private func bentoVitalsGrid(columns: Int) -> some View {
+        let disk = viewModel.diskSnapshot
+        let mem = viewModel.memorySnapshot
+        let cpu = viewModel.cpuSnapshot
+        let batt = viewModel.batterySnapshot
+
+        let diskLvl = disk?.healthLevel(settings: viewModel.settings) ?? .healthy
+        let memLvl = mem?.healthLevel(settings: viewModel.settings) ?? .healthy
+        let therm = mem?.thermal ?? .nominal
+        let battLvl = batt?.healthLevel(settings: viewModel.settings) ?? .healthy
+        let gridCols = Array(repeating: GridItem(.flexible(), spacing: 10), count: max(1, columns))
+
+        return LazyVGrid(columns: gridCols, spacing: 10) {
+            bentoVitalTile(
+                title: "SSD Bebas",
+                bigValue: disk.map { ByteFormatting.formatGBCompact($0.rawFreeBytes) } ?? "-",
+                subtitle: disk.map { String(format: "%.0f%% terpakai", $0.usedPercent) } ?? "-",
+                icon: "internaldrive.fill",
+                color: diskLvl.strokeColor,
+                barRatio: (disk?.usedPercent ?? 0) / 100.0,
+                sparkline: nil
+            ) { viewModel.desktopTab = .storage }
+
+            bentoVitalTile(
+                title: "Memori RAM",
+                bigValue: mem.map { String(format: "%.0f%%", $0.usedPercent) } ?? "-",
+                subtitle: "Swap \(ByteFormatting.formatGBCompact(mem?.swapUsedBytes ?? 0))",
+                icon: "memorychip.fill",
+                color: memLvl.strokeColor,
+                barRatio: nil,
+                sparkline: viewModel.ramHistory
+            ) { viewModel.desktopTab = .telemetry }
+
+            bentoVitalTile(
+                title: "Prosesor",
+                bigValue: cpu.map { String(format: "%.0f%%", $0.totalPercent) } ?? "-",
+                subtitle: "\(cpu?.coreCount ?? 0) Core · \(therm.label)",
+                icon: "cpu.fill",
+                color: therm == .nominal ? MacPulseTheme.accentStroke : MacPulseTheme.warningStroke,
+                barRatio: nil,
+                sparkline: viewModel.cpuHistory
+            ) { viewModel.desktopTab = .telemetry }
+
+            bentoVitalTile(
+                title: "Baterai",
+                bigValue: batt?.isAvailable == true ? "\(batt!.chargePercent)%" : "AC",
+                subtitle: batt?.isAvailable == true ? ByteFormatting.formatWatts(batt!.watts) : "Adaptor",
+                icon: batt?.isCharging == true ? "bolt.batteryblock.fill" : "battery.75percent",
+                color: battLvl.strokeColor,
+                barRatio: batt?.isAvailable == true ? Double(batt!.chargePercent) / 100.0 : 1.0,
+                sparkline: nil
+            ) { viewModel.desktopTab = .battery }
+        }
+    }
+
+    private func bentoVitalTile(
+        title: String,
+        bigValue: String,
+        subtitle: String,
+        icon: String,
+        color: Color,
+        barRatio: Double?,
+        sparkline: [TelemetryPoint]?,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 7) {
+                HStack {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(color.opacity(0.18))
+                            .frame(width: 28, height: 28)
+                        Image(systemName: icon)
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundColor(color)
+                    }
+                    Spacer()
+                    Image(systemName: "arrow.up.right")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundColor(MacPulseTheme.textSecondary.opacity(0.6))
+                }
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(bigValue)
+                        .font(.system(size: 21, weight: .bold, design: .rounded).monospacedDigit())
+                        .foregroundColor(MacPulseTheme.textPrimary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.80)
+                    Text(title)
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundColor(MacPulseTheme.textSecondary)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 0)
+
+                if let spark = sparkline {
+                    InlineSparkline(points: spark, color: color, width: nil, height: 18)
+                } else if let ratio = barRatio {
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(MacPulseTheme.gaugeTrack)
+                            Capsule()
+                                .fill(color)
+                                .frame(width: max(4, geo.size.width * min(1.0, max(0.0, ratio))))
+                        }
+                    }
+                    .frame(height: 5)
+                }
+
+                Text(subtitle)
+                    .font(.system(size: 9.5, weight: .medium).monospacedDigit())
+                    .foregroundColor(MacPulseTheme.textSecondary)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, minHeight: 109, alignment: .leading)
+            .mpCard(padding: 12, cornerRadius: MacPulseTheme.Radius.card)
+        }
+        .buttonStyle(InteractiveTileButtonStyle())
+    }
+
+    private func controlCenterQuickDock(fourColumns: Bool) -> some View {
+        let reclaim = viewModel.totalReclaimableBytes
+        let leakCount = viewModel.memoryLeakSuspects.count
+        let speedText = viewModel.latestSpeedTest.map { String(format: "%.0f Mbps · %d RPM", $0.downloadMbps, $0.responsivenessRPM) } ?? "Uji networkQuality"
+        let cols = Array(repeating: GridItem(.flexible(), spacing: 10), count: fourColumns ? 4 : 2)
+
+        return LazyVGrid(columns: cols, spacing: 10) {
+            Button {
+                if viewModel.isAwakeActive {
+                    viewModel.stopAwake(reason: "Keep-Awake dimatikan.")
+                } else {
+                    viewModel.startAwake(durationMinutes: 60)
+                }
+            } label: {
+                quickDockTile(
+                    icon: viewModel.isAwakeActive ? "cup.and.saucer.fill" : "moon.zzz.fill",
+                    title: viewModel.isAwakeActive ? "Awake Aktif" : "Keep-Awake",
+                    subtitle: viewModel.isAwakeActive
+                        ? (viewModel.awakeRemainingSeconds != nil ? "Sisa \(ByteFormatting.formatDuration(seconds: viewModel.awakeRemainingSeconds!))" : "Aktif tanpa batas")
+                        : "Aktifkan 1 Jam",
+                    tint: MacPulseTheme.accentStroke,
+                    isHighlighted: viewModel.isAwakeActive
+                )
+            }
+            .buttonStyle(InteractiveTileButtonStyle())
+
+            Button {
+                viewModel.desktopTab = .cleaner
+                viewModel.cleanerSubTab = .smartClean
+                viewModel.scanSystemJunk()
+            } label: {
+                quickDockTile(
+                    icon: "sparkles",
+                    title: "Smart Clean",
+                    subtitle: reclaim > 0 ? "\(ByteFormatting.formatGBCompact(reclaim)) siap dirapikan" : "Pindai sampah aman",
+                    tint: MacPulseTheme.tabColor(for: .cleaner),
+                    isHighlighted: false
+                )
+            }
+            .buttonStyle(InteractiveTileButtonStyle())
+
+            Button {
+                viewModel.desktopTab = .telemetry
+                viewModel.refreshNetworkDetails()
+            } label: {
+                quickDockTile(
+                    icon: "speedometer",
+                    title: "Speed Test",
+                    subtitle: speedText,
+                    tint: MacPulseTheme.tabColor(for: .storage),
+                    isHighlighted: false
+                )
+            }
+            .buttonStyle(InteractiveTileButtonStyle())
+
+            Button {
+                viewModel.desktopTab = leakCount > 0 ? .telemetry : .focus
+            } label: {
+                quickDockTile(
+                    icon: leakCount > 0 ? "waveform.path.ecg" : viewModel.smartContextState.activeProfile.systemImage,
+                    title: leakCount > 0 ? "\(leakCount) Leak RAM" : "Profil \(viewModel.smartContextState.activeProfile.rawValue)",
+                    subtitle: leakCount > 0 ? "Cek Memory Watchdog" : "Otomatis menyesuaikan",
+                    tint: leakCount > 0 ? MacPulseTheme.warningStroke : MacPulseTheme.tabColor(for: .overview),
+                    isHighlighted: false
+                )
+            }
+            .buttonStyle(InteractiveTileButtonStyle())
+        }
+    }
+
+    private func quickDockTile(
+        icon: String,
+        title: String,
+        subtitle: String,
+        tint: Color,
+        isHighlighted: Bool
+    ) -> some View {
+        HStack(spacing: 10) {
+            ZStack {
+                Circle()
+                    .fill(isHighlighted ? Color.white.opacity(0.22) : tint.opacity(0.18))
+                    .frame(width: 34, height: 34)
+                Image(systemName: icon)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(isHighlighted ? .white : tint)
+            }
+
+            VStack(alignment: .leading, spacing: 1.5) {
+                Text(title)
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundColor(isHighlighted ? .white : MacPulseTheme.textPrimary)
+                    .lineLimit(1)
+                Text(subtitle)
+                    .font(.system(size: 10, weight: .medium).monospacedDigit())
+                    .foregroundColor(isHighlighted ? Color.white.opacity(0.84) : MacPulseTheme.textSecondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: MacPulseTheme.Radius.card, style: .continuous)
+                .fill(isHighlighted ? AnyShapeStyle(MacPulseTheme.accentGradient) : AnyShapeStyle(MacPulseTheme.card))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: MacPulseTheme.Radius.card, style: .continuous)
+                .strokeBorder(
+                    isHighlighted ? AnyShapeStyle(Color.white.opacity(0.26)) : AnyShapeStyle(MacPulseTheme.specularBorderGradient),
+                    lineWidth: 0.85
+                )
+        )
+        .shadow(
+            color: isHighlighted ? Color(red: 0.31, green: 0.28, blue: 0.90).opacity(0.32) : MacPulseTheme.cardShadow,
+            radius: isHighlighted ? 10 : 6,
+            y: isHighlighted ? 4 : 2
+        )
     }
 
     private var primaryPriorityHeroCard: some View {
@@ -658,34 +1111,39 @@ struct DesktopDashboardView: View {
         let showMemoryFocus = (diskLevel == .healthy && memLevel != .healthy)
         let showBatteryFocus = (diskLevel == .healthy && memLevel == .healthy && batt?.isAvailable == true && batt?.healthLevel(settings: viewModel.settings) != .healthy)
 
+        let heroTint: Color = {
+            if showMemoryFocus { return memLevel.strokeColor }
+            if showBatteryFocus, let batt { return batt.healthLevel(settings: viewModel.settings).strokeColor }
+            return diskLevel.strokeColor
+        }()
+
         return Group {
             if showMemoryFocus, let mem {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
-                        Text("TEKANAN MEMORI RAM")
-                            .font(.system(size: 10, weight: .semibold))
-                            .tracking(0.5)
-                            .foregroundColor(MacPulseTheme.textSecondary)
+                        Text("Tekanan Memori RAM")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundColor(MacPulseTheme.textPrimary)
                         Spacer()
                         statusBadge(label: memLevel.label, level: memLevel)
                     }
 
-                    HStack(spacing: 16) {
+                    HStack(spacing: 18) {
                         CircularMetricGauge(
-                            size: 86,
-                            lineWidth: 7.5,
+                            size: 94,
+                            lineWidth: 8.5,
                             progress: mem.usedPercent / 100.0,
                             accentColor: memLevel.strokeColor,
                             centerText: String(format: "%.0f%%", mem.usedPercent),
                             subtitle: "RAM",
-                            centerFontSize: 19
+                            centerFontSize: 20
                         )
-                        VStack(alignment: .leading, spacing: 5) {
+                        VStack(alignment: .leading, spacing: 6) {
                             Text("\(ByteFormatting.format(mem.usedBytes)) / \(ByteFormatting.formatGBCompact(mem.totalBytes))")
-                                .font(.system(size: 18, weight: .bold, design: .rounded).monospacedDigit())
+                                .font(.system(size: 21, weight: .bold, design: .rounded).monospacedDigit())
                                 .foregroundColor(MacPulseTheme.textPrimary)
                             Text("Swap SSD aktif sebesar \(ByteFormatting.format(mem.swapUsedBytes)).")
-                                .font(.system(size: 11))
+                                .font(.system(size: 11.5))
                                 .foregroundColor(MacPulseTheme.textSecondary)
                             Button {
                                 viewModel.desktopTab = .telemetry
@@ -696,13 +1154,14 @@ struct DesktopDashboardView: View {
                                         .font(.system(size: 10, weight: .bold))
                                 }
                                 .font(.system(size: 11.5, weight: .semibold))
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6.5)
+                                .padding(.horizontal, 13)
+                                .padding(.vertical, 7)
                                 .background(
                                     RoundedRectangle(cornerRadius: MacPulseTheme.Radius.control, style: .continuous)
-                                        .fill(MacPulseTheme.accentSolidFill)
+                                        .fill(MacPulseTheme.accentGradient)
                                 )
                                 .foregroundColor(.white)
+                                .shadow(color: Color(red: 0.05, green: 0.45, blue: 0.90).opacity(0.28), radius: 5, y: 2)
                             }
                             .buttonStyle(InteractiveTileButtonStyle())
                         }
@@ -714,31 +1173,30 @@ struct DesktopDashboardView: View {
                 let bLvl = batt.healthLevel(settings: viewModel.settings)
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
-                        Text("PENGINGAT BATERAI")
-                            .font(.system(size: 10, weight: .semibold))
-                            .tracking(0.5)
-                            .foregroundColor(MacPulseTheme.textSecondary)
+                        Text("Pengingat Baterai")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundColor(MacPulseTheme.textPrimary)
                         Spacer()
                         statusBadge(label: bLvl.label, level: bLvl)
                     }
-                    HStack(spacing: 16) {
+                    HStack(spacing: 18) {
                         CircularMetricGauge(
-                            size: 86,
-                            lineWidth: 7.5,
+                            size: 94,
+                            lineWidth: 8.5,
                             progress: Double(batt.chargePercent) / 100.0,
                             accentColor: bLvl.strokeColor,
                             centerText: "\(batt.chargePercent)%",
                             subtitle: batt.isCharging ? "CAS" : "BATERAI",
-                            centerFontSize: 19
+                            centerFontSize: 20
                         )
-                        VStack(alignment: .leading, spacing: 5) {
+                        VStack(alignment: .leading, spacing: 6) {
                             Text(batt.statusText)
-                                .font(.system(size: 18, weight: .bold, design: .rounded))
+                                .font(.system(size: 21, weight: .bold, design: .rounded))
                                 .foregroundColor(MacPulseTheme.textPrimary)
                             Text(batt.isPluggedIn
                                  ? "Baterai sudah mencapai \(batt.chargePercent)%. Cabut charger untuk menjaga umur sel."
                                  : "Sisa daya \(batt.chargePercent)%. Segera hubungkan charger.")
-                                .font(.system(size: 11))
+                                .font(.system(size: 11.5))
                                 .foregroundColor(MacPulseTheme.textSecondary)
                             Button {
                                 viewModel.desktopTab = .battery
@@ -749,13 +1207,14 @@ struct DesktopDashboardView: View {
                                         .font(.system(size: 10, weight: .bold))
                                 }
                                 .font(.system(size: 11.5, weight: .semibold))
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6.5)
+                                .padding(.horizontal, 13)
+                                .padding(.vertical, 7)
                                 .background(
                                     RoundedRectangle(cornerRadius: MacPulseTheme.Radius.control, style: .continuous)
-                                        .fill(MacPulseTheme.accentSolidFill)
+                                        .fill(MacPulseTheme.accentGradient)
                                 )
                                 .foregroundColor(.white)
+                                .shadow(color: Color(red: 0.05, green: 0.45, blue: 0.90).opacity(0.28), radius: 5, y: 2)
                             }
                             .buttonStyle(InteractiveTileButtonStyle())
                         }
@@ -765,51 +1224,78 @@ struct DesktopDashboardView: View {
                 let purgeRatio = disk.totalBytes > 0 ? Double(disk.purgeableBytes) / Double(disk.totalBytes) : 0
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
-                        Text(diskLevel == .healthy ? "PENYIMPANAN UTAMA" : "PERHATIAN UTAMA · KAPASITAS SSD")
-                            .font(.system(size: 10, weight: .semibold))
-                            .tracking(0.5)
-                            .foregroundColor(MacPulseTheme.textSecondary)
+                        Text("Kapasitas SSD")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundColor(MacPulseTheme.textPrimary)
                         Spacer()
                         statusBadge(label: diskLevel.label, level: diskLevel)
                     }
 
-                    HStack(spacing: 16) {
+                    HStack(spacing: 18) {
                         CircularMetricGauge(
-                            size: 86,
-                            lineWidth: 7.5,
+                            size: 94,
+                            lineWidth: 8.5,
                             progress: disk.usedPercent / 100.0,
                             secondaryRatio: purgeRatio,
                             accentColor: diskLevel.strokeColor,
                             centerText: String(format: "%.0f%%", disk.usedPercent),
                             subtitle: "SSD",
-                            centerFontSize: 19
+                            centerFontSize: 20
                         )
 
-                        VStack(alignment: .leading, spacing: 5) {
+                        VStack(alignment: .leading, spacing: 6) {
                             Text("Sisa Nyata \(ByteFormatting.format(disk.rawFreeBytes))")
-                                .font(.system(size: 20, weight: .bold, design: .rounded).monospacedDigit())
+                                .font(.system(size: 22, weight: .bold, design: .rounded).monospacedDigit())
                                 .foregroundColor(MacPulseTheme.textPrimary)
                             Text("Dari \(ByteFormatting.format(disk.totalBytes)) · \(disk.apfsSnapshotCount) Snapshots")
                                 .font(.system(size: 11.5))
                                 .foregroundColor(MacPulseTheme.textSecondary)
-                            Button {
-                                viewModel.desktopTab = .storage
-                            } label: {
-                                HStack(spacing: 6) {
-                                    Text("Buka Storage Explorer")
-                                    Image(systemName: "arrow.right")
-                                        .font(.system(size: 10, weight: .bold))
+                            HStack(spacing: 8) {
+                                Button {
+                                    viewModel.desktopTab = .storage
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Text("Buka Storage Explorer")
+                                        Image(systemName: "arrow.right")
+                                            .font(.system(size: 10, weight: .bold))
+                                    }
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .padding(.horizontal, 13)
+                                    .padding(.vertical, 7)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: MacPulseTheme.Radius.control, style: .continuous)
+                                            .fill(MacPulseTheme.accentGradient)
+                                    )
+                                    .foregroundColor(.white)
+                                    .shadow(color: Color(red: 0.05, green: 0.45, blue: 0.90).opacity(0.28), radius: 5, y: 2)
                                 }
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6.5)
-                                .background(
-                                    RoundedRectangle(cornerRadius: MacPulseTheme.Radius.control, style: .continuous)
-                                        .fill(MacPulseTheme.accentSolidFill)
-                                )
-                                .foregroundColor(.white)
+                                .buttonStyle(InteractiveTileButtonStyle())
+
+                                Button {
+                                    viewModel.desktopTab = .cleaner
+                                    viewModel.cleanerSubTab = .smartClean
+                                    viewModel.scanSystemJunk()
+                                } label: {
+                                    HStack(spacing: 5) {
+                                        Image(systemName: "sparkles")
+                                            .font(.system(size: 10.5, weight: .semibold))
+                                        Text("Smart Clean")
+                                    }
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .padding(.horizontal, 11)
+                                    .padding(.vertical, 7)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: MacPulseTheme.Radius.control, style: .continuous)
+                                            .fill(MacPulseTheme.controlFill)
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: MacPulseTheme.Radius.control, style: .continuous)
+                                            .strokeBorder(MacPulseTheme.border, lineWidth: 0.85)
+                                    )
+                                    .foregroundColor(MacPulseTheme.textPrimary)
+                                }
+                                .buttonStyle(InteractiveTileButtonStyle())
                             }
-                            .buttonStyle(InteractiveTileButtonStyle())
                         }
                     }
 
@@ -820,7 +1306,7 @@ struct DesktopDashboardView: View {
                     .frame(maxWidth: .infinity, minHeight: 160)
             }
         }
-        .mpCard(padding: 15, cornerRadius: MacPulseTheme.Radius.card)
+        .mpHeroCard(tint: heroTint, padding: 16, cornerRadius: MacPulseTheme.Radius.card)
     }
 
     private func vitalSummaryRow(
@@ -830,6 +1316,7 @@ struct DesktopDashboardView: View {
         icon: String,
         statusColor: Color,
         statusSoftFill: Color,
+        sparklinePoints: [TelemetryPoint] = [],
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
@@ -837,9 +1324,9 @@ struct DesktopDashboardView: View {
                 ZStack {
                     RoundedRectangle(cornerRadius: MacPulseTheme.Radius.control, style: .continuous)
                         .fill(statusSoftFill)
-                        .frame(width: 32, height: 32)
+                        .frame(width: 34, height: 34)
                     Image(systemName: icon)
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 13.5, weight: .semibold))
                         .foregroundColor(statusColor)
                 }
                 VStack(alignment: .leading, spacing: 1.5) {
@@ -855,12 +1342,13 @@ struct DesktopDashboardView: View {
                         .foregroundColor(MacPulseTheme.textSecondary)
                         .lineLimit(1)
                 }
-                Spacer()
+                Spacer(minLength: 4)
+                InlineSparkline(points: sparklinePoints, color: statusColor, width: 52, height: 22)
                 Image(systemName: "chevron.right")
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundColor(MacPulseTheme.textSecondary.opacity(0.55))
             }
-            .mpCard(padding: 10.5, cornerRadius: MacPulseTheme.Radius.card)
+            .mpCard(padding: 11, cornerRadius: MacPulseTheme.Radius.card)
         }
         .buttonStyle(InteractiveTileButtonStyle())
         .accessibilityLabel("Buka \(title)")
@@ -1094,87 +1582,112 @@ struct DesktopDashboardView: View {
             } else {
                 let maxBytes = max(1, viewModel.explorerEntries.first?.sizeBytes ?? 1)
                 ScrollView {
-                    LazyVStack(spacing: 7) {
-                        ForEach(viewModel.explorerEntries) { entry in
+                    LazyVStack(spacing: 0) {
+                        ForEach(Array(viewModel.explorerEntries.enumerated()), id: \.element.id) { idx, entry in
                             let ratio = min(1.0, max(0.02, Double(entry.sizeBytes) / Double(maxBytes)))
-                            HStack(spacing: 10) {
-                                Image(systemName: entry.isDirectory ? "folder.fill" : "doc.fill")
-                                    .font(.system(size: 15))
-                                    .foregroundColor(entry.isDirectory ? MacPulseTheme.accent : MacPulseTheme.textSecondary)
-                                    .frame(width: 24)
+                            VStack(spacing: 0) {
+                                HStack(spacing: 11) {
+                                    ZStack {
+                                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                            .fill(entry.isDirectory ? MacPulseTheme.accentSoftFill : MacPulseTheme.controlFill)
+                                            .frame(width: 28, height: 28)
+                                        Image(systemName: entry.isDirectory ? "folder.fill" : "doc.fill")
+                                            .font(.system(size: 13.5))
+                                            .foregroundColor(entry.isDirectory ? MacPulseTheme.accent : MacPulseTheme.textSecondary)
+                                    }
 
-                                VStack(alignment: .leading, spacing: 3) {
-                                    HStack {
-                                        Text(entry.name)
-                                            .font(.system(size: 12, weight: .semibold))
-                                            .foregroundColor(MacPulseTheme.textPrimary)
-                                            .lineLimit(1)
-                                        if entry.isPartialScan {
-                                            Text("parsial")
-                                                .font(.system(size: 9.5))
-                                                .padding(.horizontal, 5)
-                                                .padding(.vertical, 1)
-                                                .background(
-                                                    RoundedRectangle(cornerRadius: MacPulseTheme.Radius.badge, style: .continuous)
-                                                        .fill(MacPulseTheme.controlFill)
-                                                )
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        HStack {
+                                            Text(entry.name)
+                                                .font(.system(size: 12, weight: .semibold))
+                                                .foregroundColor(MacPulseTheme.textPrimary)
+                                                .lineLimit(1)
+                                            if entry.isPartialScan {
+                                                Text("parsial")
+                                                    .font(.system(size: 9.5, weight: .medium))
+                                                    .padding(.horizontal, 5)
+                                                    .padding(.vertical, 1)
+                                                    .background(
+                                                        RoundedRectangle(cornerRadius: MacPulseTheme.Radius.badge, style: .continuous)
+                                                            .fill(MacPulseTheme.controlFill)
+                                                    )
+                                                    .foregroundColor(MacPulseTheme.textSecondary)
+                                            }
+                                            Spacer()
+                                            Text(ByteFormatting.formatRelativeAge(entry.modifiedAt))
+                                                .font(.system(size: 10.5))
                                                 .foregroundColor(MacPulseTheme.textSecondary)
+                                            Text(ByteFormatting.format(entry.sizeBytes))
+                                                .font(.system(size: 12, weight: .bold).monospacedDigit())
+                                                .foregroundColor(MacPulseTheme.textPrimary)
+                                                .frame(width: 82, alignment: .trailing)
                                         }
-                                        Spacer()
-                                        Text(ByteFormatting.formatRelativeAge(entry.modifiedAt))
-                                            .font(.system(size: 10.5))
-                                            .foregroundColor(MacPulseTheme.textSecondary)
-                                        Text(ByteFormatting.format(entry.sizeBytes))
-                                            .font(.system(size: 12, weight: .bold).monospacedDigit())
-                                            .foregroundColor(MacPulseTheme.textPrimary)
-                                            .frame(width: 82, alignment: .trailing)
-                                    }
-                                    GeometryReader { geo in
-                                        ZStack(alignment: .leading) {
-                                            Capsule().fill(MacPulseTheme.controlFill)
-                                            Capsule()
-                                                .fill(entry.isDirectory ? MacPulseTheme.accent : MacPulseTheme.warning)
-                                                .frame(width: geo.size.width * ratio)
+                                        GeometryReader { geo in
+                                            ZStack(alignment: .leading) {
+                                                Capsule().fill(MacPulseTheme.gaugeTrack)
+                                                Capsule()
+                                                    .fill(
+                                                        entry.isDirectory
+                                                            ? AnyShapeStyle(MacPulseTheme.accentGradient)
+                                                            : AnyShapeStyle(MacPulseTheme.warningStroke)
+                                                    )
+                                                    .frame(width: geo.size.width * ratio)
+                                            }
                                         }
+                                        .frame(height: 4.5)
                                     }
-                                    .frame(height: 4.5)
-                                }
 
-                                if entry.isDirectory {
-                                    Button("Masuk") {
-                                        viewModel.scanExplorer(at: entry.path)
+                                    if entry.isDirectory {
+                                        Button("Masuk") {
+                                            viewModel.scanExplorer(at: entry.path)
+                                        }
+                                        .buttonStyle(.bordered)
+                                        .controlSize(.mini)
+                                    }
+
+                                    Button("Finder") {
+                                        viewModel.revealInFinder(path: entry.path)
                                     }
                                     .buttonStyle(.bordered)
                                     .controlSize(.mini)
-                                }
 
-                                Button("Finder") {
-                                    viewModel.revealInFinder(path: entry.path)
-                                }
-                                .buttonStyle(.bordered)
-                                .controlSize(.mini)
-
-                                if entry.canMoveToTrash {
-                                    Button {
-                                        viewModel.requestMoveToTrash(
-                                            name: entry.name,
-                                            path: entry.path,
-                                            sizeBytes: entry.sizeBytes,
-                                            kindLabel: entry.isDirectory ? "Folder" : "File"
-                                        )
-                                    } label: {
-                                        Image(systemName: "trash")
-                                            .foregroundColor(MacPulseTheme.critical)
+                                    if entry.canMoveToTrash {
+                                        Button {
+                                            viewModel.requestMoveToTrash(
+                                                name: entry.name,
+                                                path: entry.path,
+                                                sizeBytes: entry.sizeBytes,
+                                                kindLabel: entry.isDirectory ? "Folder" : "File"
+                                            )
+                                        } label: {
+                                            Image(systemName: "trash")
+                                                .foregroundColor(MacPulseTheme.critical)
+                                        }
+                                        .buttonStyle(.bordered)
+                                        .controlSize(.mini)
+                                        .help("Pindah ke Trash (dengan konfirmasi)")
+                                        .accessibilityLabel("Pindahkan \(entry.name) ke Trash")
                                     }
-                                    .buttonStyle(.bordered)
-                                    .controlSize(.mini)
-                                    .help("Pindah ke Trash (dengan konfirmasi)")
-                                    .accessibilityLabel("Pindahkan \(entry.name) ke Trash")
+                                }
+                                .padding(.horizontal, 13)
+                                .padding(.vertical, 10)
+
+                                if idx < viewModel.explorerEntries.count - 1 {
+                                    Divider().opacity(0.45).padding(.leading, 52)
                                 }
                             }
-                            .mpCard(padding: 10, cornerRadius: MacPulseTheme.Radius.card)
                         }
                     }
+                    .background(
+                        RoundedRectangle(cornerRadius: MacPulseTheme.Radius.card, style: .continuous)
+                            .fill(MacPulseTheme.card)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: MacPulseTheme.Radius.card, style: .continuous)
+                            .strokeBorder(MacPulseTheme.specularBorderGradient, lineWidth: 0.85)
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: MacPulseTheme.Radius.card, style: .continuous))
+                    .shadow(color: MacPulseTheme.cardShadow, radius: 6, y: 2)
                 }
                 .padding(.horizontal, 18)
                 .padding(.bottom, 16)
@@ -2622,6 +3135,48 @@ struct DesktopDashboardView: View {
                                 .buttonStyle(.bordered).controlSize(.small)
                         }
 
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("Mode Notifikasi")
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundColor(MacPulseTheme.textPrimary)
+                            Picker("", selection: $viewModel.settings.notificationDensity) {
+                                ForEach(NotificationDensityMode.allCases) { mode in
+                                    Text(mode.rawValue).tag(mode)
+                                }
+                            }
+                            .pickerStyle(.segmented)
+                            .labelsHidden()
+                            Text(viewModel.settings.notificationDensity.subtitle)
+                                .font(.system(size: 10.5))
+                                .foregroundColor(MacPulseTheme.textSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .disabled(!viewModel.settings.notificationsEnabled)
+
+                        Toggle("Suara hanya untuk peringatan kritis", isOn: $viewModel.settings.notificationSoundCriticalOnly)
+                            .font(.system(size: 11.5))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .disabled(!viewModel.settings.notificationsEnabled)
+
+                        Divider().opacity(0.45)
+
+                        Toggle("Peringatan SSD Penuh", isOn: $viewModel.settings.storageNotificationsEnabled)
+                            .font(.system(size: 11.5))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .disabled(!viewModel.settings.notificationsEnabled)
+
+                        Toggle("Peringatan RAM & Swap Tinggi", isOn: $viewModel.settings.memoryNotificationsEnabled)
+                            .font(.system(size: 11.5))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .disabled(!viewModel.settings.notificationsEnabled)
+
+                        Toggle("Notifikasi Memory Leak Watchdog", isOn: $viewModel.settings.memoryLeakNotifyEnabled)
+                            .font(.system(size: 11.5))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .disabled(!viewModel.settings.notificationsEnabled || !viewModel.settings.memoryWatchdogEnabled)
+
+                        Divider().opacity(0.45)
+
                         VStack(alignment: .leading, spacing: 4) {
                             HStack {
                                 Text("Batas Peringatan SSD")
@@ -2647,9 +3202,11 @@ struct DesktopDashboardView: View {
                         Toggle("Ingatkan cabut charger di \(viewModel.settings.batteryHighThreshold)%", isOn: $viewModel.settings.batteryHighAlertEnabled)
                             .font(.system(size: 11.5))
                             .frame(maxWidth: .infinity, alignment: .leading)
+                            .disabled(!viewModel.settings.notificationsEnabled)
                         Toggle("Peringatan baterai rendah di \(viewModel.settings.batteryLowThreshold)%", isOn: $viewModel.settings.batteryLowAlertEnabled)
                             .font(.system(size: 11.5))
                             .frame(maxWidth: .infinity, alignment: .leading)
+                            .disabled(!viewModel.settings.notificationsEnabled)
                     }
                     .mpCard(padding: 14, cornerRadius: MacPulseTheme.Radius.card)
                 }
@@ -2711,10 +3268,10 @@ struct DesktopDashboardView: View {
                             .font(.system(size: 11.5, weight: .medium))
                             .frame(maxWidth: .infinity, alignment: .leading)
 
-                        Toggle("Notifikasi Anomali macOS (Cooldown 15 Menit)", isOn: $viewModel.settings.smartAnomalyNotificationsEnabled)
+                        Toggle("Notifikasi Smart Anomaly macOS (ikuti Mode Notifikasi)", isOn: $viewModel.settings.smartAnomalyNotificationsEnabled)
                             .font(.system(size: 11.5))
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .disabled(!viewModel.settings.smartAnomalyAlertsEnabled)
+                            .disabled(!viewModel.settings.notificationsEnabled || !viewModel.settings.smartAnomalyAlertsEnabled)
 
                         Divider().opacity(0.5)
 

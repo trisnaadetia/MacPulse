@@ -204,7 +204,6 @@ final class MacPulseViewModel: ObservableObject {
     private var previousFolderSizes: [String: Int64] = [:]
     private var highCPUStartByPID: [Int32: Date] = [:]
     private var swapSamples: [(Date, Int64)] = []
-    private var lastAnomalyNotifiedAt: [String: Date] = [:]
     private var contextActivatedAwake: Bool = false
     private var dismissedAutoAwakeProfile: SmartContextProfileKind? = nil
     private var lastLiveNetSampleAt: Date? = nil
@@ -933,6 +932,38 @@ final class MacPulseViewModel: ObservableObject {
         return .healthy
     }
 
+    var liveHealthScore: Int {
+        var score = 100
+        if let d = diskSnapshot {
+            if d.usedPercent >= 95.0 { score -= 28 }
+            else if d.usedPercent >= 90.0 { score -= 20 }
+            else if d.usedPercent >= 80.0 { score -= 10 }
+        }
+        if let m = memorySnapshot {
+            if m.pressure == .critical { score -= 22 }
+            else if m.pressure == .warning { score -= 12 }
+            if m.swapUsedBytes >= 6_000_000_000 { score -= 8 }
+            else if m.swapUsedBytes >= 3_000_000_000 { score -= 4 }
+            switch m.thermal {
+            case .critical: score -= 18
+            case .serious: score -= 10
+            case .fair: score -= 4
+            case .nominal: break
+            }
+        }
+        if let b = batterySnapshot, b.isAvailable, b.healthPercent < 80 {
+            score -= 8
+        }
+        return min(100, max(15, score))
+    }
+
+    var liveHealthSummaryText: String {
+        let s = liveHealthScore
+        if s >= 85 { return "Optimal" }
+        if s >= 65 { return "Perlu Perhatian" }
+        return "Perlu Tindakan"
+    }
+
     // MARK: - Monitoring Lifecycle
 
     func startMonitoring() {
@@ -1038,11 +1069,13 @@ final class MacPulseViewModel: ObservableObject {
                 self.notificationService.evaluateMemory(
                     snapshot: mem,
                     topProcesses: procs,
-                    settings: currentSettings
+                    settings: currentSettings,
+                    suppressNonCritical: self.smartContextState.suppressNonCriticalAlerts
                 )
                 self.notificationService.evaluateBattery(
                     snapshot: batt,
-                    settings: currentSettings
+                    settings: currentSettings,
+                    suppressNonCritical: self.smartContextState.suppressNonCriticalAlerts
                 )
                 self.checkAwakeBatterySafety()
                 self.evaluateSmartContextAndDrain(mem: mem, cpu: cpu, procs: procs, batt: batt)
@@ -1078,7 +1111,8 @@ final class MacPulseViewModel: ObservableObject {
                 self.notificationService.evaluateStorage(
                     snapshot: snap,
                     folders: currentFolders,
-                    settings: currentSettings
+                    settings: currentSettings,
+                    suppressNonCritical: self.smartContextState.suppressNonCriticalAlerts
                 )
             }
         }
@@ -1123,7 +1157,8 @@ final class MacPulseViewModel: ObservableObject {
                 self.notificationService.evaluateStorage(
                     snapshot: snap,
                     folders: scanned,
-                    settings: self.settings
+                    settings: self.settings,
+                    suppressNonCritical: self.smartContextState.suppressNonCriticalAlerts
                 )
             }
         }
@@ -1926,10 +1961,10 @@ final class MacPulseViewModel: ObservableObject {
             }
         }
 
-        // 2. Swap spike >= 1.5 GB within 10 minutes (600s)
+        // 2. Swap spike >= 2.0 GB within 10 minutes (600s)
         swapSamples.append((now, mem.swapUsedBytes))
         swapSamples.removeAll { now.timeIntervalSince($0.0) > 600.0 }
-        if let oldest = swapSamples.first, (mem.swapUsedBytes - oldest.1) >= 1_500_000_000 {
+        if let oldest = swapSamples.first, (mem.swapUsedBytes - oldest.1) >= 2_000_000_000 {
             let delta = mem.swapUsedBytes - oldest.1
             detected.append(
                 SystemAnomaly(
@@ -1947,8 +1982,8 @@ final class MacPulseViewModel: ObservableObject {
             )
         }
 
-        // 3. Single heavy memory process >= 2.5 GB
-        if let heavy = procs.first(where: { $0.memoryBytes >= 2_500_000_000 }) {
+        // 3. Single heavy memory process >= 4.5 GB
+        if let heavy = procs.first(where: { $0.memoryBytes >= 4_500_000_000 }) {
             detected.append(
                 SystemAnomaly(
                     id: "ram-\(heavy.pid)",
@@ -1969,11 +2004,36 @@ final class MacPulseViewModel: ObservableObject {
 
         if settings.notificationsEnabled && settings.smartAnomalyNotificationsEnabled {
             for anomaly in activeAnomalies {
-                if let lastNotif = lastAnomalyNotifiedAt[anomaly.id], now.timeIntervalSince(lastNotif) < 15.0 * 60.0 {
-                    continue
+                let category: NotificationCategory
+                let dedupeKey: String
+                switch anomaly.kind {
+                case .sustainedHighCPU:
+                    category = .anomalyCPU
+                    dedupeKey = "anomaly-cpu-\(NotificationService.normalizeProcessKey(anomaly.targetProcessName ?? anomaly.id))"
+                case .swapSpike:
+                    category = .anomalySwap
+                    dedupeKey = "anomaly-swap"
+                case .heavyMemoryProcess:
+                    category = .anomalyRAM
+                    dedupeKey = "anomaly-ram-\(NotificationService.normalizeProcessKey(anomaly.targetProcessName ?? anomaly.id))"
+                    if settings.notificationDensity == .balanced,
+                       let pid = anomaly.targetPID,
+                       let proc = procs.first(where: { $0.pid == pid }),
+                       proc.memoryBytes < 6_000_000_000 {
+                        continue
+                    }
                 }
-                lastAnomalyNotifiedAt[anomaly.id] = now
-                notificationService.notifyAnomaly(title: anomaly.title, body: anomaly.detail)
+
+                notificationService.notifyAnomalyIfAllowed(
+                    dedupeKey: dedupeKey,
+                    category: category,
+                    title: anomaly.title,
+                    body: anomaly.detail,
+                    isCritical: anomaly.severity == .critical,
+                    suppressNonCritical: smartContextState.suppressNonCriticalAlerts,
+                    settings: settings,
+                    now: now
+                )
             }
         }
     }
@@ -2519,16 +2579,29 @@ final class MacPulseViewModel: ObservableObject {
         let suspects = memoryWatchdogService.recordAndAnalyze(processes: procs)
         memoryLeakSuspects = suspects
 
-        if settings.notificationsEnabled && settings.memoryLeakNotifyEnabled && !smartContextState.suppressNonCriticalAlerts {
+        if settings.notificationsEnabled && settings.memoryLeakNotifyEnabled {
             let now = Date()
             if let topLeak = suspects.first {
-                let key = "leak-\(topLeak.pid)"
-                let canSend = lastAnomalyNotifiedAt[key].map { now.timeIntervalSince($0) >= 15.0 * 60.0 } ?? true
-                if canSend {
-                    lastAnomalyNotifiedAt[key] = now
-                    notificationService.notifyAnomaly(
+                let meetsDensityThreshold: Bool
+                switch settings.notificationDensity {
+                case .criticalOnly:
+                    meetsDensityThreshold = (topLeak.severity == .critical)
+                case .balanced:
+                    meetsDensityThreshold = (topLeak.severity == .critical || topLeak.growthBytes >= 350_000_000)
+                case .detailed:
+                    meetsDensityThreshold = true
+                }
+                if meetsDensityThreshold {
+                    let key = "leak-\(NotificationService.normalizeProcessKey(topLeak.name))"
+                    notificationService.notifyAnomalyIfAllowed(
+                        dedupeKey: key,
+                        category: .memoryLeak,
                         title: "Memory Leak Terdeteksi: \(topLeak.name)",
-                        body: "RAM naik \(ByteFormatting.format(topLeak.growthBytes)) (+\(String(format: "%.0f", topLeak.rateMBPerMinute)) MB/menit)."
+                        body: "RAM naik \(ByteFormatting.format(topLeak.growthBytes)) (+\(String(format: "%.0f", topLeak.rateMBPerMinute)) MB/menit).",
+                        isCritical: topLeak.severity == .critical,
+                        suppressNonCritical: smartContextState.suppressNonCriticalAlerts,
+                        settings: settings,
+                        now: now
                     )
                 }
             }

@@ -71,10 +71,10 @@ final class MemoryWatchdogService {
     static func analyzeSamples(
         _ history: [Int32: [Sample]],
         minSamples: Int = 4,
-        minWindowSeconds: TimeInterval = 90.0,
-        minGrowthBytes: Int64 = 150_000_000,
-        minRateMBPerMin: Double = 8.0,
-        minCurrentBytes: Int64 = 250_000_000
+        minWindowSeconds: TimeInterval = 180.0,
+        minGrowthBytes: Int64 = 250_000_000,
+        minRateMBPerMin: Double = 12.0,
+        minCurrentBytes: Int64 = 400_000_000
     ) -> [MemoryLeakSuspect] {
         var suspects: [MemoryLeakSuspect] = []
 

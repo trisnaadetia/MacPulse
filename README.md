@@ -1,8 +1,8 @@
-# MacPulse v3.1: Hybrid Menu Bar, Notch HUD & Desktop Suite untuk macOS
+# MacPulse v4.0: Apple Pro Bento & Aurora Glass Suite untuk macOS
 
-**MacPulse** menggabungkan aplikasi Menu Bar ringan (`LSUIElement`), **Notch Hover HUD**, dan **Jendela Desktop Dashboard lengkap** (`1140 × 740`) dalam satu aplikasi native Swift (`SwiftUI` + `AppKit` + `IOKit` + `CoreWLAN` + `CryptoKit` + `ImageIO`), dilengkapi ikon `.icns` native macOS.
+**MacPulse** menggabungkan aplikasi Menu Bar ringan (`LSUIElement`), **Notch Hover HUD**, dan **Jendela Desktop Dashboard lengkap** (`1140 × 740`) dalam desain **Apple Pro Bento & Aurora Glass** native Swift (`SwiftUI` + `AppKit` + `IOKit` + `CoreWLAN` + `CryptoKit` + `ImageIO`), dilengkapi ikon `.icns` native macOS.
 
-## Fitur Utama (v3.1.0)
+## Fitur Utama (v4.0.0)
 
 1. **Menu Bar Kustomizable, Notch Hover HUD & Popover Translucent**:
    - **Notch Hover HUD**: Arahkan kursor ke tepi atas tengah layar (area Notch / top bezel) untuk membuka pil interaktif berisi status SSD, RAM, CPU, kecepatan jaringan, indikator kebocoran RAM, dan tombol cepat **Awake**, **Smart Clean**, serta **Dashboard**.

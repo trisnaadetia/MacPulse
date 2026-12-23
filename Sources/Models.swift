@@ -426,6 +426,57 @@ enum MenuBarDisplayStyle: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+enum NotificationDensityMode: String, Codable, CaseIterable, Identifiable {
+    case criticalOnly = "Hanya Kritis"
+    case balanced = "Seimbang"
+    case detailed = "Detail"
+
+    var id: String { rawValue }
+
+    var subtitle: String {
+        switch self {
+        case .criticalOnly:
+            return "Hanya darurat SSD, RAM, atau baterai kritis dengan suara aktif."
+        case .balanced:
+            return "Jeda pintar: maks 1 notif per 10 mnt, SSD 2 jam, RAM & anomali 1 jam."
+        case .detailed:
+            return "Semua peringatan aktif dengan jeda lebih singkat (SSD 30 mnt, RAM 20 mnt)."
+        }
+    }
+
+    var globalMinGapSeconds: TimeInterval {
+        switch self {
+        case .criticalOnly: return 15 * 60
+        case .balanced: return 10 * 60
+        case .detailed: return 3 * 60
+        }
+    }
+
+    var storageCooldownSeconds: TimeInterval {
+        switch self {
+        case .criticalOnly: return 4 * 3600
+        case .balanced: return 2 * 3600
+        case .detailed: return 30 * 60
+        }
+    }
+
+    var memoryCooldownSeconds: TimeInterval {
+        switch self {
+        case .criticalOnly: return 2 * 3600
+        case .balanced: return 60 * 60
+        case .detailed: return 20 * 60
+        }
+    }
+
+    var anomalyCooldownSeconds: TimeInterval {
+        switch self {
+        case .criticalOnly: return 2 * 3600
+        case .balanced: return 60 * 60
+        case .detailed: return 20 * 60
+        }
+    }
+}
+
 struct MacPulseSettings: Codable, Equatable {
     var storageWarningPercent: Double = 80.0
     var storageCriticalPercent: Double = 90.0
@@ -437,6 +488,10 @@ struct MacPulseSettings: Codable, Equatable {
     var awakeAutoStopBatteryEnabled: Bool = true
     var awakeAutoStopBatteryPercent: Int = 20
     var notificationsEnabled: Bool = true
+    var notificationDensity: NotificationDensityMode = .balanced
+    var storageNotificationsEnabled: Bool = true
+    var memoryNotificationsEnabled: Bool = true
+    var notificationSoundCriticalOnly: Bool = true
     var folderScanIntervalMinutes: Int = 10
     var menuBarDisplayStyle: MenuBarDisplayStyle = .smart
     var smartAwakeTriggersEnabled: Bool = false
@@ -473,6 +528,10 @@ struct MacPulseSettings: Codable, Equatable {
         awakeAutoStopBatteryEnabled = try c.decodeIfPresent(Bool.self, forKey: .awakeAutoStopBatteryEnabled) ?? true
         awakeAutoStopBatteryPercent = try c.decodeIfPresent(Int.self, forKey: .awakeAutoStopBatteryPercent) ?? 20
         notificationsEnabled = try c.decodeIfPresent(Bool.self, forKey: .notificationsEnabled) ?? true
+        notificationDensity = try c.decodeIfPresent(NotificationDensityMode.self, forKey: .notificationDensity) ?? .balanced
+        storageNotificationsEnabled = try c.decodeIfPresent(Bool.self, forKey: .storageNotificationsEnabled) ?? true
+        memoryNotificationsEnabled = try c.decodeIfPresent(Bool.self, forKey: .memoryNotificationsEnabled) ?? true
+        notificationSoundCriticalOnly = try c.decodeIfPresent(Bool.self, forKey: .notificationSoundCriticalOnly) ?? true
         folderScanIntervalMinutes = try c.decodeIfPresent(Int.self, forKey: .folderScanIntervalMinutes) ?? 10
         menuBarDisplayStyle = try c.decodeIfPresent(MenuBarDisplayStyle.self, forKey: .menuBarDisplayStyle) ?? .smart
         smartAwakeTriggersEnabled = try c.decodeIfPresent(Bool.self, forKey: .smartAwakeTriggersEnabled) ?? false

@@ -114,7 +114,7 @@ struct MultiSeriesLiveChart: View {
                             context.fill(
                                 areaPath,
                                 with: .linearGradient(
-                                    Gradient(colors: [color.opacity(0.14), color.opacity(0.01)]),
+                                    Gradient(colors: [color.opacity(0.24), color.opacity(0.01)]),
                                     startPoint: CGPoint(x: 0, y: topPad),
                                     endPoint: CGPoint(x: 0, y: topPad + plotH)
                                 )
@@ -126,16 +126,18 @@ struct MultiSeriesLiveChart: View {
                             style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round)
                         )
                         if let lastPt = pts.last {
-                            let halo = CGRect(x: lastPt.x - 4.5, y: lastPt.y - 4.5, width: 9, height: 9)
-                            context.fill(Path(ellipseIn: halo), with: .color(color.opacity(0.20)))
-                            let dot = CGRect(x: lastPt.x - 2.6, y: lastPt.y - 2.6, width: 5.2, height: 5.2)
+                            let halo = CGRect(x: lastPt.x - 5.5, y: lastPt.y - 5.5, width: 11, height: 11)
+                            context.fill(Path(ellipseIn: halo), with: .color(color.opacity(0.26)))
+                            let dot = CGRect(x: lastPt.x - 2.8, y: lastPt.y - 2.8, width: 5.6, height: 5.6)
                             context.fill(Path(ellipseIn: dot), with: .color(color))
+                            let core = CGRect(x: lastPt.x - 1.3, y: lastPt.y - 1.3, width: 2.6, height: 2.6)
+                            context.fill(Path(ellipseIn: core), with: .color(.white.opacity(0.9)))
                         }
                     }
 
-                    drawSeries(primaryPoints, color: primaryColor, lineWidth: 1.8, fillArea: true)
+                    drawSeries(primaryPoints, color: primaryColor, lineWidth: 2.0, fillArea: true)
                     if !secondaryPoints.isEmpty {
-                        drawSeries(secondaryPoints, color: secondaryColor, lineWidth: 1.5, fillArea: false)
+                        drawSeries(secondaryPoints, color: secondaryColor, lineWidth: 1.6, fillArea: false)
                     }
                 }
                 .frame(height: chartHeight)
@@ -150,12 +152,18 @@ struct MultiSeriesLiveChart: View {
                 .fill(color)
                 .frame(width: 6.5, height: 6.5)
             Text(label)
-                .font(.system(size: 10.5, weight: .medium))
+                .font(.system(size: 10, weight: .medium))
                 .foregroundColor(MacPulseTheme.textSecondary)
             Text(value)
-                .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                .font(.system(size: 10.5, weight: .bold).monospacedDigit())
                 .foregroundColor(MacPulseTheme.textPrimary)
         }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
+        .background(
+            RoundedRectangle(cornerRadius: MacPulseTheme.Radius.badge, style: .continuous)
+                .fill(MacPulseTheme.controlFill)
+        )
         .lineLimit(1)
         .fixedSize(horizontal: true, vertical: false)
     }
