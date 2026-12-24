@@ -97,7 +97,7 @@ struct DesktopDashboardView: View {
                         Text("MacPulse")
                             .font(.system(size: 15.5, weight: .bold))
                             .foregroundColor(MacPulseTheme.textPrimary)
-                        Text("v4.0")
+                        Text("v5.0")
                             .font(.system(size: 9, weight: .bold))
                             .foregroundColor(.white)
                             .padding(.horizontal, 5.5)
@@ -1419,6 +1419,7 @@ struct DesktopDashboardView: View {
                         if !isPreviewMode {
                             if sub == .largeFiles && viewModel.largeFiles.isEmpty { viewModel.scanLargeFiles() }
                             if sub == .devArtifacts && viewModel.devArtifacts.isEmpty { viewModel.scanDevArtifacts() }
+                            if sub == .smartHealth && viewModel.ssdHealth == nil { viewModel.refreshSSDHealth() }
                         }
                     } label: {
                         Text(sub.rawValue)
@@ -1452,6 +1453,11 @@ struct DesktopDashboardView: View {
                     devArtifactsSubView
                 case .history:
                     desktopStorageHistorySubView
+                case .smartHealth:
+                    ScrollView {
+                        SSDHealthCard(viewModel: viewModel)
+                            .padding(18)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -2142,9 +2148,13 @@ struct DesktopDashboardView: View {
                         .mpCard(padding: 12, cornerRadius: MacPulseTheme.Radius.card)
                 }
 
+                HardwareSensorsCard(viewModel: viewModel)
+
                 wifiAndNetworkSection
 
                 SpeedTestCard(viewModel: viewModel)
+
+                NetworkDoctorCard(viewModel: viewModel)
 
                 MemoryWatchdogCard(viewModel: viewModel)
 
@@ -3121,7 +3131,8 @@ struct DesktopDashboardView: View {
 
     private var desktopSettingsTab: some View {
         ScrollView {
-            HStack(alignment: .top, spacing: 14) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .top, spacing: 14) {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Notifikasi & Ambang Batas")
                         .font(.system(size: 13, weight: .bold))
@@ -3229,7 +3240,8 @@ struct DesktopDashboardView: View {
                                 isAwakeActive: viewModel.isAwakeActive,
                                 isFocusRunning: viewModel.isFocusRunning,
                                 style: viewModel.settings.menuBarLayoutStyle,
-                                forcedDarkAppearance: previewDark
+                                forcedDarkAppearance: previewDark,
+                                sparklineValues: viewModel.settings.menuBarShowSparkline ? viewModel.menuBarSparklineValues() : []
                             )
 
                             HStack {
@@ -3276,8 +3288,23 @@ struct DesktopDashboardView: View {
                                 Toggle("CPU %", isOn: $viewModel.settings.menuBarShowCPU)
                                 Toggle("Daya Watt", isOn: $viewModel.settings.menuBarShowWatt)
                                 Toggle("Jaringan", isOn: $viewModel.settings.menuBarShowNetwork)
+                                Toggle("Suhu °C", isOn: $viewModel.settings.menuBarShowTemp)
                             }
                             .font(.system(size: 11.5))
+
+                            VStack(alignment: .leading, spacing: 5) {
+                                Toggle("Mini-Sparkline Grafik di Menu Bar", isOn: $viewModel.settings.menuBarShowSparkline)
+                                    .font(.system(size: 11.5, weight: .medium))
+                                if viewModel.settings.menuBarShowSparkline {
+                                    Picker("", selection: $viewModel.settings.menuBarSparklineSource) {
+                                        ForEach(MenuBarSparklineSource.allCases) { src in
+                                            Text(src.rawValue).tag(src)
+                                        }
+                                    }
+                                    .pickerStyle(.segmented)
+                                    .labelsHidden()
+                                }
+                            }
                         }
 
                         Divider().opacity(0.5)
@@ -3355,6 +3382,9 @@ struct DesktopDashboardView: View {
                     .mpCard(padding: 14, cornerRadius: MacPulseTheme.Radius.card)
                 }
                 .frame(maxWidth: .infinity)
+                }
+
+                AutomationAndReportSettingsCard(viewModel: viewModel)
             }
             .padding(18)
         }

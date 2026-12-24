@@ -396,6 +396,175 @@ struct NetworkInspectorService {
         }
         return (nil, "Tidak dapat membaca hasil uji jaringan. Pastikan MacBook terhubung ke internet.")
     }
+
+    // MARK: - v5.0 Network Doctor, DNS Benchmark & Flush DNS
+
+    static func parseGatewayFromRouteOutput(_ output: String) -> String? {
+        for rawLine in output.components(separatedBy: .newlines) {
+            let line = rawLine.trimmingCharacters(in: .whitespaces)
+            if line.hasPrefix("gateway:") {
+                let value = line.replacingOccurrences(of: "gateway:", with: "").trimmingCharacters(in: .whitespaces)
+                if !value.isEmpty { return value }
+            }
+        }
+        return nil
+    }
+
+    static func parseDNSServersFromScutil(_ output: String) -> [String] {
+        var servers: [String] = []
+        for rawLine in output.components(separatedBy: .newlines) {
+            let line = rawLine.trimmingCharacters(in: .whitespaces)
+            if line.hasPrefix("nameserver["), let colon = line.range(of: ":") {
+                let ip = line[colon.upperBound...].trimmingCharacters(in: .whitespaces)
+                if !ip.isEmpty && !servers.contains(ip) {
+                    servers.append(ip)
+                }
+            }
+        }
+        return servers
+    }
+
+    static func parseDigQueryTimeMs(_ output: String) -> Double? {
+        for rawLine in output.components(separatedBy: .newlines) {
+            let line = rawLine.trimmingCharacters(in: .whitespaces)
+            if line.contains("Query time:") {
+                let after = line.components(separatedBy: "Query time:").last ?? ""
+                let num = after.trimmingCharacters(in: .whitespaces).prefix { $0.isNumber || $0 == "." }
+                if let val = Double(num) {
+                    return val
+                }
+            }
+        }
+        return nil
+    }
+
+    private static func runQuickCommand(path: String, args: [String], timeout: TimeInterval = 3.0) -> (status: Int32, output: String) {
+        guard FileManager.default.isExecutableFile(atPath: path) else {
+            return (-1, "")
+        }
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: path)
+        proc.arguments = args
+        let pipe = Pipe()
+        proc.standardOutput = pipe
+        proc.standardError = FileHandle.nullDevice
+        let sem = DispatchSemaphore(value: 0)
+        proc.terminationHandler = { _ in sem.signal() }
+        do {
+            try proc.run()
+        } catch {
+            return (-1, "")
+        }
+        if sem.wait(timeout: .now() + timeout) == .timedOut {
+            proc.terminate()
+            return (-2, "")
+        }
+        let text = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        return (proc.terminationStatus, text)
+    }
+
+    static func detectDefaultGateway() -> String? {
+        let res = runQuickCommand(path: "/sbin/route", args: ["-n", "get", "default"], timeout: 2.0)
+        guard res.status == 0 else { return nil }
+        return parseGatewayFromRouteOutput(res.output)
+    }
+
+    static func detectCurrentDNSServers() -> [String] {
+        let res = runQuickCommand(path: "/usr/sbin/scutil", args: ["--dns"], timeout: 2.0)
+        guard res.status == 0 else { return [] }
+        return Array(parseDNSServersFromScutil(res.output).prefix(4))
+    }
+
+    static func measureDNSLookupMs(domain: String = "apple.com", server: String?) -> Double? {
+        var args = ["+tries=1", "+time=2", "+stats"]
+        if let server, !server.isEmpty {
+            args.append("@\(server)")
+        }
+        args.append(domain)
+        let res = runQuickCommand(path: "/usr/bin/dig", args: args, timeout: 3.0)
+        guard res.status == 0 else { return nil }
+        return parseDigQueryTimeMs(res.output)
+    }
+
+    static func runNetworkDoctor() -> NetworkDoctorReport {
+        let gatewayIP = detectDefaultGateway()
+        let gatewayPing = gatewayIP.flatMap { measurePingMs(host: $0) }
+        let internetPing = measurePingMs(host: "1.1.1.1")
+        let currentDNS = detectCurrentDNSServers()
+
+        let systemDNSLabel = currentDNS.first.map { "DNS Sistem (\($0))" } ?? "DNS Sistem (ISP)"
+        let targets: [(id: String, name: String, server: String?, isSystem: Bool)] = [
+            ("sys", systemDNSLabel, nil, true),
+            ("cf", "Cloudflare (1.1.1.1)", "1.1.1.1", false),
+            ("gg", "Google (8.8.8.8)", "8.8.8.8", false),
+            ("q9", "Quad9 (9.9.9.9)", "9.9.9.9", false)
+        ]
+
+        var rawItems: [(id: String, name: String, server: String?, isSystem: Bool, latency: Double?)] = []
+        for t in targets {
+            let ms = measureDNSLookupMs(domain: "apple.com", server: t.server)
+            rawItems.append((t.id, t.name, t.server, t.isSystem, ms))
+        }
+
+        let fastestLatency = rawItems.compactMap(\.latency).min()
+        let benchmarks: [DNSBenchmarkItem] = rawItems.map { item in
+            let isFastest = (item.latency != nil && fastestLatency != nil && abs(item.latency! - fastestLatency!) < 0.01)
+            return DNSBenchmarkItem(
+                id: item.id,
+                name: item.name,
+                serverIP: item.server,
+                latencyMs: item.latency,
+                isCurrentSystem: item.isSystem,
+                isFastest: isFastest
+            )
+        }
+
+        let sysDNS = benchmarks.first(where: { $0.isCurrentSystem })?.latencyMs
+        let bestAlt = benchmarks.filter { !$0.isCurrentSystem && $0.latencyMs != nil }.min(by: { ($0.latencyMs ?? 9999) < ($1.latencyMs ?? 9999) })
+
+        let title: String
+        let detail: String
+        let level: HealthLevel
+
+        if internetPing == nil && fastestLatency == nil {
+            title = "Koneksi Internet Tidak Terjangkau"
+            detail = "Ping ke 1.1.1.1 dan DNS lookup gagal. Periksa koneksi Wi-Fi, hotspot, atau kabel jaringan."
+            level = .critical
+        } else if let gw = gatewayPing, gw >= 25.0 {
+            title = "Hambatan di Wi-Fi / Router Lokal"
+            detail = String(format: "Latensi ke router lokal tinggi (%.1f ms). Coba pindah ke jaringan 5 GHz atau dekati router.", gw)
+            level = .warning
+        } else if let sysMs = sysDNS, let alt = bestAlt, let altMs = alt.latencyMs, (sysMs - altMs) >= 25.0 {
+            title = "DNS Sistem Lebih Lambat dari Alternatif"
+            detail = String(format: "DNS saat ini %.0f ms vs %@ %.0f ms. Ganti DNS ke opsi tercepat atau flush cache.", sysMs, alt.name, altMs)
+            level = .warning
+        } else {
+            title = "Jalur Jaringan & DNS Sehat"
+            detail = "Latensi router lokal, internet, dan resolusi DNS berada di rentang responsif."
+            level = .healthy
+        }
+
+        return NetworkDoctorReport(
+            timestamp: Date(),
+            gatewayIP: gatewayIP,
+            gatewayPingMs: gatewayPing,
+            internetPingMs: internetPing,
+            currentDNSServers: currentDNS,
+            dnsBenchmarks: benchmarks,
+            diagnosisTitle: title,
+            diagnosisDetail: detail,
+            diagnosisLevel: level
+        )
+    }
+
+    static func flushDNSCache() -> (success: Bool, message: String) {
+        let flushRes = runQuickCommand(path: "/usr/bin/dscacheutil", args: ["-flushcache"], timeout: 3.0)
+        _ = runQuickCommand(path: "/usr/bin/killall", args: ["-HUP", "mDNSResponder"], timeout: 2.0)
+        if flushRes.status == 0 {
+            return (true, "Cache DNS pengguna berhasil dibersihkan. Koneksi baru akan mengambil rute DNS segar.")
+        }
+        return (false, "Sebagian reset DNS membutuhkan izin administrator (dscacheutil keluar dengan status \(flushRes.status)).")
+    }
 }
 
 final class SpeedTestHistoryStore {

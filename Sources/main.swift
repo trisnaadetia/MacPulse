@@ -300,11 +300,82 @@ if CommandLine.arguments.contains("--self-test") {
     let imgIconOnly = MenuBarStatusRenderer.makeStatusImage(items: [], overallHealth: .healthy, isAwakeActive: false, isFocusRunning: false, style: .iconOnly, forcedDarkAppearance: false)
     let menuBarRendererTestPassed = (imgStacked.size.height == 22.0 && imgStacked.size.width > 90 && imgInline.size.height == 22.0 && imgInline.size.width > 120 && imgIconOnly.size.height == 22.0 && imgIconOnly.size.width == 22.0)
 
+    // v5.0 Self-Tests (Features #1 - #8)
+    var smartBuf = Data(repeating: 0, count: 512)
+    smartBuf[0] = 0 // critical warning
+    smartBuf[1] = 0x39; smartBuf[2] = 0x01 // 313 K (~39.85 C)
+    smartBuf[3] = 100 // available spare %
+    smartBuf[5] = 7 // percentage used %
+    let unitsWritten: UInt64 = 25_000_000 // 12.8 TB
+    for i in 0..<8 { smartBuf[48 + i] = UInt8((unitsWritten >> (i * 8)) & 0xFF) }
+    let poh: UInt64 = 1200
+    for i in 0..<8 { smartBuf[128 + i] = UInt8((poh >> (i * 8)) & 0xFF) }
+    let unsafeSD: UInt64 = 4
+    for i in 0..<8 { smartBuf[144 + i] = UInt8((unsafeSD >> (i * 8)) & 0xFF) }
+    let parsedSSD = SSDHealthService.parseNVMeSMARTBuffer(smartBuf, modelName: "APPLE SSD TEST")
+    let ssdHealthParserTestPassed = (parsedSSD.isDetailedNVMe && parsedSSD.percentageUsed == 7 && parsedSSD.healthRemainingPercent == 93 && abs((parsedSSD.temperatureCelsius ?? 0) - 39.85) < 0.2 && parsedSSD.powerOnHours == 1200 && parsedSSD.unsafeShutdowns == 4 && parsedSSD.tbwTerabytes > 12.0)
+
+    let sensorSample = HardwareSensorsService.categorizeSensors(
+        [("eACC MTR Temp Sensor0", 52.0), ("pACC MTR Temp Sensor1", 58.0), ("GPU MTR Temp Sensor0", 49.0), ("NAND CH0 temp", 39.0), ("gas gauge battery", 33.0)],
+        fans: [FanReadingItem(id: "f0", index: 0, currentRPM: 2400, minRPM: 1200, maxRPM: 6000)],
+        isFanless: false,
+        batteryFallbackCelsius: nil,
+        ssdFallbackCelsius: nil,
+        sourceNote: "self-test"
+    )
+    let hardwareSensorsTestPassed = (sensorSample.cpuCelsius == 55.0 && sensorSample.gpuCelsius == 49.0 && sensorSample.ssdCelsius == 39.0 && sensorSample.batteryCelsius == 33.0 && sensorSample.peakCelsius == 58.0 && abs((sensorSample.fans.first?.speedPercent ?? 0) - 25.0) < 0.1)
+
+    let gwSample = NetworkInspectorService.parseGatewayFromRouteOutput("   gateway: 192.168.1.1\n   interface: en0")
+    let dnsSample = NetworkInspectorService.parseDNSServersFromScutil("resolver #1\n  nameserver[0] : 1.1.1.1\n  nameserver[1] : 8.8.8.8")
+    let digSample = NetworkInspectorService.parseDigQueryTimeMs(";; Query time: 18 msec\n;; SERVER: 1.1.1.1#53")
+    let networkDoctorParserTestPassed = (gwSample == "192.168.1.1" && dnsSample == ["1.1.1.1", "8.8.8.8"] && digSample == 18.0)
+
+    let imgSpark = MenuBarStatusRenderer.makeStatusImage(items: sampleMenuItems, overallHealth: .warning, isAwakeActive: false, isFocusRunning: false, style: .stacked, forcedDarkAppearance: true, sparklineValues: [10, 30, 50, 40, 70])
+    let menuBarSparklineTestPassed = (imgSpark.size.height == 22.0 && imgSpark.size.width > imgStacked.size.width + 25.0)
+
+    var maintNotifs: [(NotificationCategory, String, String, Bool)] = []
+    let maintSvc = NotificationService(persistCooldowns: false) { c, t, b, s in maintNotifs.append((c, t, b, s)) }
+    let m1 = maintSvc.evaluateMaintenanceDigest(reclaimableBytes: 4_500_000_000, trashBytes: 1_200_000_000, settings: notifSettings, suppressNonCritical: false, now: tBase)
+    let m2 = maintSvc.evaluateMaintenanceDigest(reclaimableBytes: 6_000_000_000, trashBytes: 1_500_000_000, settings: notifSettings, suppressNonCritical: false, now: tBase.addingTimeInterval(3600))
+    let maintenanceDigestTestPassed = (m1 && !m2 && maintNotifs.count == 1 && maintNotifs[0].0 == .maintenance)
+
+    let relJSON = "{\"tag_name\":\"v5.1.0\",\"html_url\":\"https://github.com/trisnaadetia/MacPulse/releases/tag/v5.1.0\",\"body\":\"Pembaruan\"}".data(using: .utf8)!
+    let parsedRel = UpdateCheckerService.parseGitHubReleaseJSON(relJSON, currentVersion: "5.0.0")
+    let updateCheckerTestPassed = (UpdateCheckerService.compareVersions("5.0.0", "5.1.0") == .orderedAscending && parsedRel.hasUpdate && parsedRel.latestVersion == "5.1.0")
+
+    let deepLinkRouterTestPassed = (
+        DeepLinkRouter.parse(URL(string: "macpulse://awake?minutes=60")!) == .startAwake(minutes: 60)
+        && DeepLinkRouter.parse(URL(string: "macpulse://focus?minutes=25&label=Kerja")!) == .startFocus(minutes: 25, label: "Kerja")
+        && DeepLinkRouter.parse(URL(string: "macpulse://smart-clean")!) == .openSmartClean
+        && DeepLinkRouter.parse(URL(string: "macpulse://freeze-idle")!) == .freezeIdle
+        && DeepLinkRouter.parse(URL(string: "macpulse://export-report")!) == .exportReport
+        && DeepLinkRouter.parse(URL(string: "https://example.com")!) == nil
+    )
+
+    let sampleMD = HealthReportService.generateMarkdownReport(
+        appVersion: "5.0.0",
+        healthScore: 86,
+        overallHealth: .healthy,
+        disk: disk,
+        ssdHealth: parsedSSD,
+        memory: mem,
+        cpu: cpu,
+        sensors: sensorSample,
+        battery: batt,
+        folders: folders,
+        topProcesses: procs,
+        speedTest: parsedParallel,
+        networkDoctor: nil,
+        anomalies: [],
+        leaks: []
+    )
+    let healthReportTestPassed = (sampleMD.contains("Laporan Kesehatan MacBook") && sampleMD.contains("S.M.A.R.T.") && !sampleMD.contains("\u{2014}"))
+
     try? FileManager.default.removeItem(at: tempDir)
 
     let elapsed = Date().timeIntervalSince(start)
 
-    print("=== MacPulse v4.0 Self-Test Report ===")
+    print("=== MacPulse v5.0 Self-Test Report ===")
     print(String(format: "Duration: %.2fs", elapsed))
     print("--- Storage & Explorer ---")
     print("Total: \(ByteFormatting.format(disk.totalBytes)), Used: \(ByteFormatting.format(disk.usedBytes)) (\(String(format: "%.2f%%", disk.usedPercent))), Free: \(ByteFormatting.format(disk.rawFreeBytes)), Snapshots: \(disk.apfsSnapshotCount), Folders: \(folders.count), HomeExplorerItems: \(explorerHome.count)")
@@ -326,6 +397,14 @@ if CommandLine.arguments.contains("--self-test") {
     print("SpeedTestParserTestPassed: \(speedTestParserTestPassed)")
     print("NotificationThrottleTestPassed: \(notificationThrottleTestPassed)")
     print("MenuBarRendererTestPassed: \(menuBarRendererTestPassed)")
+    print("SSDHealthParserTestPassed: \(ssdHealthParserTestPassed)")
+    print("HardwareSensorsTestPassed: \(hardwareSensorsTestPassed)")
+    print("NetworkDoctorParserTestPassed: \(networkDoctorParserTestPassed)")
+    print("MenuBarSparklineTestPassed: \(menuBarSparklineTestPassed)")
+    print("MaintenanceDigestTestPassed: \(maintenanceDigestTestPassed)")
+    print("UpdateCheckerTestPassed: \(updateCheckerTestPassed)")
+    print("DeepLinkRouterTestPassed: \(deepLinkRouterTestPassed)")
+    print("HealthReportTestPassed: \(healthReportTestPassed)")
     print("TreemapLayoutValid: \(treemapValid) (tiles: \(treemapTiles.count))")
     print("CleanerScans: dev=\(devCleanup.count), apps=\(installedApps.count), orphans=\(orphanData.count)")
     print("MenuBarTitleSample: \(menuBarPreviewSample)")
@@ -350,7 +429,7 @@ if CommandLine.arguments.contains("--self-test") {
     print("IOPMAssertion create=\(awakeActivated) active=\(awakeWasActive) released=\(!awakeAfterStop)")
     print("History recorded=\(recorded.count) reloaded=\(loaded.count) csv=\(csvExists)")
     print("Focus recorded=\(focusRecs.count) reloaded=\(focusLoaded.count)")
-    if !trashGuardsPassed || !appBundleGuardsPassed || !startupAgentGuardPassed || !killPortGuardPassed || !duplicateFinderTestPassed || !snapshotDiffTestPassed || !browserTestPassed || !systemJunkSafePassed || !photoAnalyzerTestPassed || !storageTimelineTestPassed || !memoryWatchdogTestPassed || !liveNetworkRadarTestPassed || !notchHUDGeometryTestPassed || !smartContextBatteryTestPassed || !contextAwakeNoConflictPassed || !speedTestParserTestPassed || !notificationThrottleTestPassed || !menuBarRendererTestPassed {
+    if !trashGuardsPassed || !appBundleGuardsPassed || !startupAgentGuardPassed || !killPortGuardPassed || !duplicateFinderTestPassed || !snapshotDiffTestPassed || !browserTestPassed || !systemJunkSafePassed || !photoAnalyzerTestPassed || !storageTimelineTestPassed || !memoryWatchdogTestPassed || !liveNetworkRadarTestPassed || !notchHUDGeometryTestPassed || !smartContextBatteryTestPassed || !contextAwakeNoConflictPassed || !speedTestParserTestPassed || !notificationThrottleTestPassed || !menuBarRendererTestPassed || !ssdHealthParserTestPassed || !hardwareSensorsTestPassed || !networkDoctorParserTestPassed || !menuBarSparklineTestPassed || !maintenanceDigestTestPassed || !updateCheckerTestPassed || !deepLinkRouterTestPassed || !healthReportTestPassed {
         exit(2)
     }
     exit(0)
@@ -475,7 +554,10 @@ if let idx = CommandLine.arguments.firstIndex(of: "--render-desktop-preview") {
             ("desktop_15_storage_timeline_light.png", .storage, .history, .list, .devCleanup, false),
             ("desktop_16_telemetry_v3_dark.png", .telemetry, .explorer, .list, .devCleanup, true),
             ("desktop_17_battery_drain_light.png", .battery, .explorer, .list, .devCleanup, false),
-            ("desktop_18_context_profile_dark.png", .focus, .explorer, .list, .devCleanup, true)
+            ("desktop_18_context_profile_dark.png", .focus, .explorer, .list, .devCleanup, true),
+            ("desktop_23_ssd_smart_light.png", .storage, .smartHealth, .list, .devCleanup, false),
+            ("desktop_24_telemetry_v5_dark.png", .telemetry, .explorer, .list, .devCleanup, true),
+            ("desktop_25_settings_v5_light.png", .settings, .explorer, .list, .devCleanup, false)
         ]
 
         for spec in specs {

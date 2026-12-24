@@ -70,10 +70,15 @@ enum MenuBarStatusRenderer {
         deg * .pi / 180.0
     }
 
-    private static func measureWidth(for style: MenuBarLayoutStyle, items: [MenuBarMetricItem]) -> (totalWidth: CGFloat, colWidths: [CGFloat]) {
-        if style == .iconOnly || items.isEmpty {
+    private static func measureWidth(
+        for style: MenuBarLayoutStyle,
+        items: [MenuBarMetricItem],
+        hasSparkline: Bool
+    ) -> (totalWidth: CGFloat, colWidths: [CGFloat]) {
+        if style == .iconOnly || (items.isEmpty && !hasSparkline) {
             return (22.0, [])
         }
+        let sparkExtra: CGFloat = hasSparkline ? 36.0 : 0.0
 
         switch style {
         case .stacked:
@@ -91,7 +96,7 @@ enum MenuBarStatusRenderer {
             let iconToColsGap: CGFloat = 6.0
             let colGap: CGFloat = 11.0 // room for 1px hairline divider centered between columns
             let colsTotal = colWidths.reduce(0, +) + CGFloat(max(0, colWidths.count - 1)) * colGap
-            let total = leadingPad + iconBox + iconToColsGap + colsTotal + trailingPad
+            let total = leadingPad + iconBox + (items.isEmpty ? 0 : iconToColsGap + colsTotal) + sparkExtra + trailingPad
             return (ceil(total), colWidths)
 
         case .inline:
@@ -103,7 +108,7 @@ enum MenuBarStatusRenderer {
             let sepAttrs: [NSAttributedString.Key: Any] = [.font: sepFont]
             let dotWidth = ("·" as NSString).size(withAttributes: sepAttrs).width
 
-            var total: CGFloat = leadingPad + iconBox + 5.0
+            var total: CGFloat = leadingPad + iconBox + (items.isEmpty ? 0 : 5.0)
             var widths: [CGFloat] = []
             for (idx, item) in items.enumerated() {
                 let lw = (item.label as NSString).size(withAttributes: labelAttrs).width
@@ -115,12 +120,74 @@ enum MenuBarStatusRenderer {
                     total += 5.0 + dotWidth + 5.0
                 }
             }
-            total += trailingPad
+            total += sparkExtra + trailingPad
             return (ceil(total), widths)
 
         case .iconOnly:
             return (22.0, [])
         }
+    }
+
+    private static func drawMiniSparkline(
+        in rect: NSRect,
+        values: [Double],
+        primary: NSColor,
+        accent: NSColor,
+        isDark: Bool
+    ) {
+        guard let ctx = NSGraphicsContext.current?.cgContext, values.count >= 2 else { return }
+        ctx.saveGState()
+        let bgPath = CGPath(roundedRect: rect, cornerWidth: 3.0, cornerHeight: 3.0, transform: nil)
+        ctx.addPath(bgPath)
+        ctx.setFillColor(primary.withAlphaComponent(isDark ? 0.08 : 0.06).cgColor)
+        ctx.fillPath()
+        ctx.addPath(bgPath)
+        ctx.setStrokeColor(primary.withAlphaComponent(isDark ? 0.16 : 0.14).cgColor)
+        ctx.setLineWidth(0.6)
+        ctx.strokePath()
+
+        ctx.addPath(bgPath)
+        ctx.clip()
+
+        let recent = Array(values.suffix(16))
+        let maxVal = max(100.0, recent.max() ?? 100.0)
+        let padX: CGFloat = 1.5
+        let padY: CGFloat = 1.5
+        let innerW = rect.width - padX * 2
+        let innerH = rect.height - padY * 2
+
+        let linePath = CGMutablePath()
+        let fillPath = CGMutablePath()
+        for (idx, raw) in recent.enumerated() {
+            let norm = max(0.0, min(1.0, raw / maxVal))
+            let x = rect.minX + padX + (CGFloat(idx) / CGFloat(max(1, recent.count - 1))) * innerW
+            let y = rect.minY + padY + CGFloat(norm) * innerH
+            if idx == 0 {
+                linePath.move(to: CGPoint(x: x, y: y))
+                fillPath.move(to: CGPoint(x: x, y: rect.minY))
+                fillPath.addLine(to: CGPoint(x: x, y: y))
+            } else {
+                linePath.addLine(to: CGPoint(x: x, y: y))
+                fillPath.addLine(to: CGPoint(x: x, y: y))
+            }
+            if idx == recent.count - 1 {
+                fillPath.addLine(to: CGPoint(x: x, y: rect.minY))
+                fillPath.closeSubpath()
+            }
+        }
+
+        ctx.addPath(fillPath)
+        ctx.setFillColor(accent.withAlphaComponent(isDark ? 0.30 : 0.24).cgColor)
+        ctx.fillPath()
+
+        ctx.addPath(linePath)
+        ctx.setStrokeColor(accent.cgColor)
+        ctx.setLineWidth(1.2)
+        ctx.setLineCap(.round)
+        ctx.setLineJoin(.round)
+        ctx.strokePath()
+
+        ctx.restoreGState()
     }
 
     private static func drawPulseDialIcon(
@@ -205,10 +272,13 @@ enum MenuBarStatusRenderer {
         isAwakeActive: Bool,
         isFocusRunning: Bool,
         style: MenuBarLayoutStyle,
-        forcedDarkAppearance: Bool? = nil
+        forcedDarkAppearance: Bool? = nil,
+        sparklineValues: [Double] = [],
+        sparklineColor: NSColor? = nil
     ) -> NSImage {
-        let effectiveStyle: MenuBarLayoutStyle = (items.isEmpty && style != .iconOnly) ? .iconOnly : style
-        let layout = measureWidth(for: effectiveStyle, items: items)
+        let hasSparkline = (style != .iconOnly && sparklineValues.count >= 2)
+        let effectiveStyle: MenuBarLayoutStyle = (items.isEmpty && !hasSparkline && style != .iconOnly) ? .iconOnly : style
+        let layout = measureWidth(for: effectiveStyle, items: items, hasSparkline: hasSparkline)
         let totalSize = NSSize(width: layout.totalWidth, height: barHeight)
 
         let image = NSImage(size: totalSize, flipped: false) { bounds in
@@ -232,94 +302,122 @@ enum MenuBarStatusRenderer {
                 dotColor: dotColor
             )
 
-            guard effectiveStyle != .iconOnly, !items.isEmpty else { return true }
+            guard effectiveStyle != .iconOnly else { return true }
 
-            switch effectiveStyle {
-            case .stacked:
-                let labelFont = NSFont.systemFont(ofSize: 6.8, weight: .bold)
-                let valueFont = NSFont.monospacedDigitSystemFont(ofSize: 10.2, weight: .semibold)
-                let labelAttrs: [NSAttributedString.Key: Any] = [
-                    .font: labelFont,
-                    .foregroundColor: muted,
-                    .kern: 0.25
-                ]
-
-                let colGap: CGFloat = 11.0
-                var cursorX: CGFloat = leadingPad + iconBox + 6.0
-
-                for (idx, item) in items.enumerated() {
-                    let colW = layout.colWidths[idx]
-                    let labelStr = item.label as NSString
-                    let labelSize = labelStr.size(withAttributes: labelAttrs)
-                    let lx = cursorX + (colW - labelSize.width) * 0.5
-                    labelStr.draw(at: NSPoint(x: lx, y: 12.1), withAttributes: labelAttrs)
-
-                    let valAttrs: [NSAttributedString.Key: Any] = [
-                        .font: valueFont,
-                        .foregroundColor: valueColor(for: item, isDark: isDark)
+            if !items.isEmpty {
+                switch effectiveStyle {
+                case .stacked:
+                    let labelFont = NSFont.systemFont(ofSize: 6.8, weight: .bold)
+                    let valueFont = NSFont.monospacedDigitSystemFont(ofSize: 10.2, weight: .semibold)
+                    let labelAttrs: [NSAttributedString.Key: Any] = [
+                        .font: labelFont,
+                        .foregroundColor: muted,
+                        .kern: 0.25
                     ]
-                    let valStr = item.value as NSString
-                    let valSize = valStr.size(withAttributes: valAttrs)
-                    let vx = cursorX + (colW - valSize.width) * 0.5
-                    valStr.draw(at: NSPoint(x: vx, y: 1.5), withAttributes: valAttrs)
 
-                    cursorX += colW
-                    if idx < items.count - 1 {
-                        let divX = cursorX + colGap * 0.5
-                        let divPath = NSBezierPath()
-                        divPath.move(to: NSPoint(x: divX, y: 4.5))
-                        divPath.line(to: NSPoint(x: divX, y: 17.5))
-                        divPath.lineWidth = 0.75
-                        primary.withAlphaComponent(isDark ? 0.16 : 0.15).setStroke()
-                        divPath.stroke()
-                        cursorX += colGap
+                    let colGap: CGFloat = 11.0
+                    var cursorX: CGFloat = leadingPad + iconBox + 6.0
+
+                    for (idx, item) in items.enumerated() {
+                        let colW = layout.colWidths[idx]
+                        let labelStr = item.label as NSString
+                        let labelSize = labelStr.size(withAttributes: labelAttrs)
+                        let lx = cursorX + (colW - labelSize.width) * 0.5
+                        labelStr.draw(at: NSPoint(x: lx, y: 12.1), withAttributes: labelAttrs)
+
+                        let valAttrs: [NSAttributedString.Key: Any] = [
+                            .font: valueFont,
+                            .foregroundColor: valueColor(for: item, isDark: isDark)
+                        ]
+                        let valStr = item.value as NSString
+                        let valSize = valStr.size(withAttributes: valAttrs)
+                        let vx = cursorX + (colW - valSize.width) * 0.5
+                        valStr.draw(at: NSPoint(x: vx, y: 1.5), withAttributes: valAttrs)
+
+                        cursorX += colW
+                        if idx < items.count - 1 {
+                            let divX = cursorX + colGap * 0.5
+                            let divPath = NSBezierPath()
+                            divPath.move(to: NSPoint(x: divX, y: 4.5))
+                            divPath.line(to: NSPoint(x: divX, y: 17.5))
+                            divPath.lineWidth = 0.75
+                            primary.withAlphaComponent(isDark ? 0.16 : 0.15).setStroke()
+                            divPath.stroke()
+                            cursorX += colGap
+                        }
                     }
-                }
 
-            case .inline:
-                let labelFont = NSFont.systemFont(ofSize: 8.8, weight: .semibold)
-                let valueFont = NSFont.monospacedDigitSystemFont(ofSize: 11.2, weight: .semibold)
-                let sepFont = NSFont.systemFont(ofSize: 10.0, weight: .bold)
-                let labelAttrs: [NSAttributedString.Key: Any] = [
-                    .font: labelFont,
-                    .foregroundColor: muted,
-                    .kern: 0.2
-                ]
-                let sepAttrs: [NSAttributedString.Key: Any] = [
-                    .font: sepFont,
-                    .foregroundColor: primary.withAlphaComponent(0.32)
-                ]
-                let dotStr = "·" as NSString
-                let dotSize = dotStr.size(withAttributes: sepAttrs)
-
-                var cursorX: CGFloat = leadingPad + iconBox + 5.0
-                for (idx, item) in items.enumerated() {
-                    let labelStr = item.label as NSString
-                    let labelSize = labelStr.size(withAttributes: labelAttrs)
-                    let ly = (bounds.height - labelSize.height) * 0.5 - 0.1
-                    labelStr.draw(at: NSPoint(x: cursorX, y: ly), withAttributes: labelAttrs)
-                    cursorX += labelSize.width + 2.5
-
-                    let valAttrs: [NSAttributedString.Key: Any] = [
-                        .font: valueFont,
-                        .foregroundColor: valueColor(for: item, isDark: isDark)
+                case .inline:
+                    let labelFont = NSFont.systemFont(ofSize: 8.8, weight: .semibold)
+                    let valueFont = NSFont.monospacedDigitSystemFont(ofSize: 11.2, weight: .semibold)
+                    let sepFont = NSFont.systemFont(ofSize: 10.0, weight: .bold)
+                    let labelAttrs: [NSAttributedString.Key: Any] = [
+                        .font: labelFont,
+                        .foregroundColor: muted,
+                        .kern: 0.2
                     ]
-                    let valStr = item.value as NSString
-                    let valSize = valStr.size(withAttributes: valAttrs)
-                    let vy = (bounds.height - valSize.height) * 0.5 + 0.1
-                    valStr.draw(at: NSPoint(x: cursorX, y: vy), withAttributes: valAttrs)
-                    cursorX += valSize.width
+                    let sepAttrs: [NSAttributedString.Key: Any] = [
+                        .font: sepFont,
+                        .foregroundColor: primary.withAlphaComponent(0.32)
+                    ]
+                    let dotStr = "·" as NSString
+                    let dotSize = dotStr.size(withAttributes: sepAttrs)
 
-                    if idx < items.count - 1 {
-                        cursorX += 5.0
-                        let sy = (bounds.height - dotSize.height) * 0.5
-                        dotStr.draw(at: NSPoint(x: cursorX, y: sy), withAttributes: sepAttrs)
-                        cursorX += dotSize.width + 5.0
+                    var cursorX: CGFloat = leadingPad + iconBox + 5.0
+                    for (idx, item) in items.enumerated() {
+                        let labelStr = item.label as NSString
+                        let labelSize = labelStr.size(withAttributes: labelAttrs)
+                        let ly = (bounds.height - labelSize.height) * 0.5 - 0.1
+                        labelStr.draw(at: NSPoint(x: cursorX, y: ly), withAttributes: labelAttrs)
+                        cursorX += labelSize.width + 2.5
+
+                        let valAttrs: [NSAttributedString.Key: Any] = [
+                            .font: valueFont,
+                            .foregroundColor: valueColor(for: item, isDark: isDark)
+                        ]
+                        let valStr = item.value as NSString
+                        let valSize = valStr.size(withAttributes: valAttrs)
+                        let vy = (bounds.height - valSize.height) * 0.5 + 0.1
+                        valStr.draw(at: NSPoint(x: cursorX, y: vy), withAttributes: valAttrs)
+                        cursorX += valSize.width
+
+                        if idx < items.count - 1 {
+                            cursorX += 5.0
+                            let sy = (bounds.height - dotSize.height) * 0.5
+                            dotStr.draw(at: NSPoint(x: cursorX, y: sy), withAttributes: sepAttrs)
+                            cursorX += dotSize.width + 5.0
+                        }
                     }
-                }
 
-            case .iconOnly:
-                break
+                case .iconOnly:
+                    break
+                }
+            }
+
+            if hasSparkline {
+                let sparkW: CGFloat = 26.0
+                let sparkH: CGFloat = 14.0
+                let sparkX = bounds.width - trailingPad - sparkW
+                let sparkY = (bounds.height - sparkH) * 0.5
+                if !items.isEmpty {
+                    let divX = sparkX - 5.0
+                    let divPath = NSBezierPath()
+                    divPath.move(to: NSPoint(x: divX, y: 4.5))
+                    divPath.line(to: NSPoint(x: divX, y: 17.5))
+                    divPath.lineWidth = 0.75
+                    primary.withAlphaComponent(isDark ? 0.16 : 0.15).setStroke()
+                    divPath.stroke()
+                }
+                let defaultAccent = isDark
+                    ? NSColor(calibratedRed: 0.32, green: 0.85, blue: 1.0, alpha: 0.98)
+                    : NSColor(calibratedRed: 0.16, green: 0.38, blue: 0.90, alpha: 0.95)
+                drawMiniSparkline(
+                    in: NSRect(x: sparkX, y: sparkY, width: sparkW, height: sparkH),
+                    values: sparklineValues,
+                    primary: primary,
+                    accent: sparklineColor ?? defaultAccent,
+                    isDark: isDark
+                )
             }
 
             return true
@@ -416,13 +514,17 @@ enum MenuBarStatusRenderer {
             let cSize = clock.size(withAttributes: fakeClockAttrs)
             clock.draw(at: NSPoint(x: barRect.maxX - cSize.width - 12, y: barRect.midY - cSize.height * 0.5), withAttributes: fakeClockAttrs)
 
+            let sampleSpark: [Double] = row.style == .iconOnly
+                ? []
+                : [18, 26, 22, 34, 48, 39, 52, 64, 58, 42, 47, 61, 74, 56, 44, 38]
             let statusImg = makeStatusImage(
                 items: row.style == .iconOnly ? [] : items,
                 overallHealth: overallHealth,
                 isAwakeActive: isAwakeActive,
                 isFocusRunning: isFocusRunning,
                 style: row.style,
-                forcedDarkAppearance: dark
+                forcedDarkAppearance: dark,
+                sparklineValues: sampleSpark
             )
             let drawRect = NSRect(
                 x: barRect.maxX - cSize.width - 28 - statusImg.size.width,

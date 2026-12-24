@@ -12,14 +12,21 @@ enum NotificationCategory: String {
     case memoryLeak = "macpulse-memory-leak"
     case focus = "macpulse-focus"
     case awakeSafety = "macpulse-awake-safety"
+    case maintenance = "macpulse-maintenance"
     case test = "macpulse-test"
 }
 
 final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
+    static let maintenanceCategoryID = "MACPULSE_MAINTENANCE"
+    static let actionOpenSmartClean = "OPEN_SMART_CLEAN"
+    static let actionOpenStorage = "OPEN_STORAGE"
+
     private static let cooldownDefaultsKey = "com.bitcorp.MacPulse.notifCooldowns"
     private static let globalKey = "__global__"
     private static let storageKey = "storage"
     private static let memoryKey = "memory"
+
+    var onNotificationAction: ((String) -> Void)?
 
     private let persistCooldowns: Bool
     private let deliveryHandler: ((NotificationCategory, String, String, Bool) -> Void)?
@@ -71,7 +78,49 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         guard hasBundleIdentifier else { return }
         let center = UNUserNotificationCenter.current()
         center.delegate = self
+
+        let openClean = UNNotificationAction(
+            identifier: Self.actionOpenSmartClean,
+            title: "Buka Smart Clean",
+            options: [.foreground]
+        )
+        let openStorage = UNNotificationAction(
+            identifier: Self.actionOpenStorage,
+            title: "Cek Storage",
+            options: [.foreground]
+        )
+        let maintenanceCat = UNNotificationCategory(
+            identifier: Self.maintenanceCategoryID,
+            actions: [openClean, openStorage],
+            intentIdentifiers: [],
+            options: []
+        )
+        center.setNotificationCategories([maintenanceCat])
         center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
+    }
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        let catID = response.notification.request.content.categoryIdentifier
+        let actID = response.actionIdentifier
+        let resolved: String?
+        if actID == Self.actionOpenSmartClean || actID == Self.actionOpenStorage {
+            resolved = actID
+        } else if actID == UNNotificationDefaultActionIdentifier && catID == Self.maintenanceCategoryID {
+            resolved = Self.actionOpenSmartClean
+        } else {
+            resolved = nil
+        }
+
+        if let resolved {
+            DispatchQueue.main.async { [weak self] in
+                self?.onNotificationAction?(resolved)
+            }
+        }
+        completionHandler()
     }
 
     func userNotificationCenter(
@@ -394,6 +443,45 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         return true
     }
 
+    @discardableResult
+    func evaluateMaintenanceDigest(
+        reclaimableBytes: Int64,
+        trashBytes: Int64,
+        settings: MacPulseSettings,
+        suppressNonCritical: Bool = false,
+        now: Date = Date()
+    ) -> Bool {
+        guard settings.notificationsEnabled && settings.maintenanceDigestEnabled else { return false }
+        let total = max(0, reclaimableBytes) + max(0, trashBytes)
+        let threshold = Int64(max(1.0, settings.maintenanceDigestThresholdGB) * 1_000_000_000.0)
+        guard total >= threshold else { return false }
+
+        let weeklyCooldown: TimeInterval = 7 * 24 * 3600
+        guard canSendSystemAlert(
+            key: NotificationCategory.maintenance.rawValue,
+            cooldown: weeklyCooldown,
+            isCritical: false,
+            suppressNonCritical: suppressNonCritical,
+            settings: settings,
+            now: now
+        ) else {
+            return false
+        }
+
+        recordSent(key: NotificationCategory.maintenance.rawValue, now: now)
+        let detail = trashBytes > 250_000_000
+            ? "\(ByteFormatting.format(reclaimableBytes)) sampah aman + \(ByteFormatting.format(trashBytes)) di Trash siap dirapikan."
+            : "Sekitar \(ByteFormatting.format(reclaimableBytes)) ruang aman siap dibersihkan di Smart Clean."
+        sendNotification(
+            title: "Ringkasan Pemeliharaan MacPulse",
+            body: detail,
+            category: .maintenance,
+            playSound: false,
+            categoryIdentifier: Self.maintenanceCategoryID
+        )
+        return true
+    }
+
     func notifyFocusCompleted(label: String) {
         sendNotification(
             title: "Timer Fokus Selesai: \(label)",
@@ -454,7 +542,8 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         title: String,
         body: String,
         category: NotificationCategory = .test,
-        playSound: Bool = true
+        playSound: Bool = true,
+        categoryIdentifier: String? = nil
     ) {
         if let deliveryHandler {
             deliveryHandler(category, title, body, playSound)
@@ -470,6 +559,9 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
                     content.title = title
                     content.body = body
                     content.sound = playSound ? .default : nil
+                    if let categoryIdentifier {
+                        content.categoryIdentifier = categoryIdentifier
+                    }
 
                     let request = UNNotificationRequest(
                         identifier: category.rawValue,

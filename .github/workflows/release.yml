@@ -1,0 +1,35 @@
+name: Release MacPulse DMG
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: macos-14
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build MacPulse
+        run: bash build.sh
+
+      - name: Run self-test suite
+        run: ./build/MacPulse.app/Contents/MacOS/MacPulse --self-test
+
+      - name: Package DMG installer
+        run: bash scripts/package_dmg.sh --skip-build
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            build/MacPulse-*.dmg
+            build/MacPulse-*.dmg.sha256
+          generate_release_notes: true

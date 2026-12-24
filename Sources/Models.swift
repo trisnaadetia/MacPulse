@@ -406,6 +406,14 @@ enum AwakeMode: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+enum MenuBarSparklineSource: String, Codable, CaseIterable, Identifiable {
+    case cpu = "CPU"
+    case ram = "RAM"
+    case network = "Jaringan"
+
+    var id: String { rawValue }
+}
+
 enum MenuBarLayoutStyle: String, Codable, CaseIterable, Identifiable {
     case stacked = "Bertumpuk"
     case inline = "Sebaris"
@@ -519,6 +527,11 @@ struct MacPulseSettings: Codable, Equatable {
     var menuBarShowCPU: Bool = false
     var menuBarShowWatt: Bool = false
     var menuBarShowNetwork: Bool = false
+    var menuBarShowTemp: Bool = false
+    var menuBarShowSparkline: Bool = true
+    var menuBarSparklineSource: MenuBarSparklineSource = .cpu
+    var maintenanceDigestEnabled: Bool = true
+    var maintenanceDigestThresholdGB: Double = 5.0
     var smartAnomalyAlertsEnabled: Bool = true
     var smartAnomalyNotificationsEnabled: Bool = true
     var hasCompletedOnboardingV22: Bool = false
@@ -560,6 +573,11 @@ struct MacPulseSettings: Codable, Equatable {
         menuBarShowCPU = try c.decodeIfPresent(Bool.self, forKey: .menuBarShowCPU) ?? false
         menuBarShowWatt = try c.decodeIfPresent(Bool.self, forKey: .menuBarShowWatt) ?? false
         menuBarShowNetwork = try c.decodeIfPresent(Bool.self, forKey: .menuBarShowNetwork) ?? false
+        menuBarShowTemp = try c.decodeIfPresent(Bool.self, forKey: .menuBarShowTemp) ?? false
+        menuBarShowSparkline = try c.decodeIfPresent(Bool.self, forKey: .menuBarShowSparkline) ?? true
+        menuBarSparklineSource = try c.decodeIfPresent(MenuBarSparklineSource.self, forKey: .menuBarSparklineSource) ?? .cpu
+        maintenanceDigestEnabled = try c.decodeIfPresent(Bool.self, forKey: .maintenanceDigestEnabled) ?? true
+        maintenanceDigestThresholdGB = try c.decodeIfPresent(Double.self, forKey: .maintenanceDigestThresholdGB) ?? 5.0
         smartAnomalyAlertsEnabled = try c.decodeIfPresent(Bool.self, forKey: .smartAnomalyAlertsEnabled) ?? true
         smartAnomalyNotificationsEnabled = try c.decodeIfPresent(Bool.self, forKey: .smartAnomalyNotificationsEnabled) ?? true
         hasCompletedOnboardingV22 = try c.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboardingV22) ?? false
@@ -770,6 +788,7 @@ enum DesktopStorageSubTab: String, CaseIterable, Identifiable {
     case largeFiles = "File Besar"
     case devArtifacts = "Radar Proyek"
     case history = "Riwayat"
+    case smartHealth = "Kesehatan SSD"
 
     var id: String { rawValue }
 }
@@ -1403,4 +1422,110 @@ struct SpeedTestResult: Codable, Identifiable, Equatable {
             return String(format: "Terdeteksi bufferbloat (%d RPM) saat koneksi penuh (%.1f/%.1f Mbps). Tutup/bekukan aplikasi pengunggah latar agar meeting tidak lag.", responsivenessRPM, downloadMbps, uploadMbps)
         }
     }
+}
+
+// MARK: - v5.0 SSD S.M.A.R.T., Hardware Sensors, Network Doctor & Update Models
+
+struct SSDHealthSnapshot: Codable, Equatable {
+    let isAvailable: Bool
+    let isDetailedNVMe: Bool
+    let modelName: String
+    let smartStatusLabel: String
+    let percentageUsed: Int
+    let healthRemainingPercent: Int
+    let availableSparePercent: Int
+    let temperatureCelsius: Double?
+    let dataUnitsReadBytes: Int64
+    let dataUnitsWrittenBytes: Int64
+    let powerOnHours: Int64
+    let powerCycles: Int64
+    let unsafeShutdowns: Int64
+    let mediaErrors: Int64
+    let criticalWarning: UInt8
+    let sourceNote: String
+
+    var tbwTerabytes: Double {
+        Double(max(0, dataUnitsWrittenBytes)) / 1_000_000_000_000.0
+    }
+
+    var totalReadTerabytes: Double {
+        Double(max(0, dataUnitsReadBytes)) / 1_000_000_000_000.0
+    }
+
+    var healthLevel: HealthLevel {
+        if !isAvailable { return .healthy }
+        if criticalWarning != 0 || mediaErrors > 0 || smartStatusLabel == "Bermasalah" || healthRemainingPercent < 30 {
+            return .critical
+        }
+        if healthRemainingPercent < 70 || availableSparePercent < 30 || (temperatureCelsius ?? 0) >= 65.0 {
+            return .warning
+        }
+        return .healthy
+    }
+}
+
+struct SensorReadingItem: Identifiable, Equatable {
+    let id: String
+    let name: String
+    let categoryLabel: String
+    let celsius: Double
+}
+
+struct FanReadingItem: Identifiable, Equatable {
+    let id: String
+    let index: Int
+    let currentRPM: Double
+    let minRPM: Double
+    let maxRPM: Double
+
+    var speedPercent: Double {
+        let span = max(1.0, maxRPM - minRPM)
+        if currentRPM <= minRPM { return 0.0 }
+        return min(100.0, max(0.0, ((currentRPM - minRPM) / span) * 100.0))
+    }
+}
+
+struct HardwareSensorsSnapshot: Equatable {
+    let timestamp: Date
+    let isAvailable: Bool
+    let cpuCelsius: Double?
+    let gpuCelsius: Double?
+    let ssdCelsius: Double?
+    let batteryCelsius: Double?
+    let peakCelsius: Double?
+    let fans: [FanReadingItem]
+    let isFanless: Bool
+    let allReadings: [SensorReadingItem]
+    let sourceNote: String
+}
+
+struct DNSBenchmarkItem: Identifiable, Equatable {
+    let id: String
+    let name: String
+    let serverIP: String?
+    let latencyMs: Double?
+    let isCurrentSystem: Bool
+    let isFastest: Bool
+}
+
+struct NetworkDoctorReport: Equatable {
+    let timestamp: Date
+    let gatewayIP: String?
+    let gatewayPingMs: Double?
+    let internetPingMs: Double?
+    let currentDNSServers: [String]
+    let dnsBenchmarks: [DNSBenchmarkItem]
+    let diagnosisTitle: String
+    let diagnosisDetail: String
+    let diagnosisLevel: HealthLevel
+}
+
+struct UpdateCheckResult: Equatable {
+    let checkedAt: Date
+    let currentVersion: String
+    let latestVersion: String?
+    let hasUpdate: Bool
+    let releaseURL: String?
+    let releaseNotes: String?
+    let statusMessage: String
 }

@@ -44,6 +44,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         vm.onNotchHUDSettingChanged = { [weak notchCtrl] in
             notchCtrl?.syncEnabledState()
         }
+        vm.onOpenSmartCleanFromNotification = { [weak self] in
+            self?.openSmartCleanFromHUD()
+        }
+        vm.onOpenStorageFromNotification = { [weak self] in
+            guard let self, let viewModel = self.viewModel else { return }
+            viewModel.desktopTab = .storage
+            self.openDesktopFromMenu()
+        }
 
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         self.statusItem = item
@@ -96,6 +104,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         viewModel?.stopMonitoring()
     }
 
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard let viewModel else { return }
+        for url in urls {
+            guard let action = DeepLinkRouter.parse(url) else { continue }
+            viewModel.executeDeepLink(action)
+            switch action {
+            case .openOverview, .openSmartClean, .openStorage, .openSSDHealth, .openTelemetry, .openBattery, .runSpeedTest, .runNetworkDoctor, .checkUpdates:
+                openDesktopFromMenu()
+            default:
+                break
+            }
+        }
+    }
+
     private func buildContextMenu() -> NSMenu {
         let menu = NSMenu()
         menu.addItem(withTitle: "Buka Menu Bar Ringkas", action: #selector(openPopoverFromMenu), keyEquivalent: "")
@@ -121,8 +143,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let items = viewModel.menuBarMetricItems()
         let style = viewModel.settings.menuBarLayoutStyle
         let health = viewModel.overallHealth
+        let sparkValues = viewModel.settings.menuBarShowSparkline ? viewModel.menuBarSparklineValues() : []
+        let sparkTail = sparkValues.last.map { Int(round($0)) } ?? -1
         let isDark = MenuBarStatusRenderer.isDarkAppearance(button.effectiveAppearance)
-        let signature = "\(style.rawValue)|\(health.rawValue)|\(viewModel.isAwakeActive)|\(viewModel.isFocusRunning)|\(isDark)|\(items.map { "\($0.label):\($0.value):\($0.level.rawValue):\($0.isAccent)" }.joined(separator: ","))"
+        let signature = "\(style.rawValue)|\(health.rawValue)|\(viewModel.isAwakeActive)|\(viewModel.isFocusRunning)|\(isDark)|\(sparkValues.count):\(sparkTail)|\(items.map { "\($0.label):\($0.value):\($0.level.rawValue):\($0.isAccent)" }.joined(separator: ","))"
         guard signature != lastMenuBarSignature else { return }
         lastMenuBarSignature = signature
 
@@ -133,7 +157,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             overallHealth: health,
             isAwakeActive: viewModel.isAwakeActive,
             isFocusRunning: viewModel.isFocusRunning,
-            style: style
+            style: style,
+            sparklineValues: sparkValues
         )
         let titleText = viewModel.formattedMenuBarTitle().trimmingCharacters(in: .whitespaces)
         button.setAccessibilityTitle(titleText.isEmpty ? "MacPulse" : "MacPulse \(titleText)")

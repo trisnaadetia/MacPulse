@@ -19,9 +19,20 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>4.0.0</string>
+    <string>5.0.0</string>
     <key>CFBundleVersion</key>
-    <string>10</string>
+    <string>11</string>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>com.bitcorp.MacPulse</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>macpulse</string>
+            </array>
+        </dict>
+    </array>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>

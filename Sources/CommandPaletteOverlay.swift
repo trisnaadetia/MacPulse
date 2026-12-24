@@ -296,6 +296,94 @@ struct CommandPaletteOverlay: View {
 
         list.append(
             CommandPaletteEntry(
+                id: "act-ssd-smart",
+                title: "Cek Kesehatan SSD (S.M.A.R.T. & TBW)",
+                subtitle: "Pantau sisa umur NAND, total tertulis TBW, jam nyala, dan suhu SSD",
+                icon: "internaldrive.fill",
+                shortcutHint: "⌘2",
+                action: {
+                    viewModel.desktopTab = .storage
+                    viewModel.desktopStorageSubTab = .smartHealth
+                    viewModel.refreshSSDHealth()
+                    viewModel.closeCommandPalette()
+                }
+            )
+        )
+
+        list.append(
+            CommandPaletteEntry(
+                id: "act-network-doctor",
+                title: "Jalankan Network Doctor & Benchmark DNS",
+                subtitle: "Bandingkan ping router, internet, dan Cloudflare/Google/Quad9 DNS",
+                icon: "stethoscope",
+                shortcutHint: "⌘3",
+                action: {
+                    viewModel.desktopTab = .telemetry
+                    viewModel.runNetworkDoctor()
+                    viewModel.closeCommandPalette()
+                }
+            )
+        )
+
+        list.append(
+            CommandPaletteEntry(
+                id: "act-flush-dns",
+                title: "Flush DNS Cache",
+                subtitle: "Bersihkan cache DNS macOS agar resolusi domain kembali segar",
+                icon: "arrow.triangle.2.circlepath",
+                shortcutHint: "",
+                action: {
+                    viewModel.flushDNSCache()
+                    viewModel.closeCommandPalette()
+                }
+            )
+        )
+
+        list.append(
+            CommandPaletteEntry(
+                id: "act-export-report",
+                title: "Ekspor Laporan Kesehatan Mac (.md)",
+                subtitle: "Simpan snapshot SSD, TBW, RAM, suhu, dan jaringan ke file Markdown",
+                icon: "doc.text.fill",
+                shortcutHint: "",
+                action: {
+                    viewModel.exportHealthReportToFile()
+                    viewModel.closeCommandPalette()
+                }
+            )
+        )
+
+        list.append(
+            CommandPaletteEntry(
+                id: "act-copy-report",
+                title: "Salin Laporan Kesehatan ke Clipboard",
+                subtitle: "Format Markdown siap tempel untuk catatan atau troubleshooting",
+                icon: "doc.on.clipboard",
+                shortcutHint: "",
+                action: {
+                    viewModel.copyHealthReportToClipboard()
+                    viewModel.closeCommandPalette()
+                }
+            )
+        )
+
+        list.append(
+            CommandPaletteEntry(
+                id: "act-check-updates",
+                title: "Cek Pembaruan MacPulse di GitHub",
+                subtitle: "Periksa versi rilis terbaru di repositori trisnaadetia/MacPulse",
+                icon: "arrow.down.circle",
+                shortcutHint: "",
+                action: {
+                    viewModel.desktopTab = .settings
+                    viewModel.checkForUpdates()
+                    viewModel.closeCommandPalette()
+                }
+            )
+        )
+
+        list.append(
+            CommandPaletteEntry(
                 id: "act-hotspot-mode",
                 title: viewModel.settings.hotspotQuotaModeEnabled ? "Matikan Mode Hotspot (Radar Kuota)" : "Aktifkan Mode Hotspot (Radar Kuota)",
                 subtitle: "Pantau aplikasi latar belakang penyedot kuota internet",

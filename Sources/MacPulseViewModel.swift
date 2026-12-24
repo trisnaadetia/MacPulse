@@ -153,6 +153,24 @@ final class MacPulseViewModel: ObservableObject {
     @Published var speedTestHistory: [SpeedTestResult] = []
     @Published var speedTestError: String? = nil
 
+    // v5.0 SSD S.M.A.R.T., Hardware Sensors, Network Doctor, Maintenance & Updates
+    @Published var ssdHealth: SSDHealthSnapshot? = nil
+    @Published var isScanningSSDHealth: Bool = false
+    @Published var hardwareSensors: HardwareSensorsSnapshot? = nil
+    @Published var tempHistory: [TelemetryPoint] = []
+    @Published var networkDoctorReport: NetworkDoctorReport? = nil
+    @Published var isRunningNetworkDoctor: Bool = false
+    @Published var trashSizeBytes: Int64 = 0
+    @Published var updateCheckResult: UpdateCheckResult? = nil
+    @Published var isCheckingUpdates: Bool = false
+
+    var onOpenSmartCleanFromNotification: (() -> Void)?
+    var onOpenStorageFromNotification: (() -> Void)?
+
+    var appVersionString: String {
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "5.0.0"
+    }
+
     @Published var processSortField: ProcessSortField = .memory
     @Published var processSortAscending: Bool = false
     @Published var processFilterScope: ProcessFilterScope = .all
@@ -229,6 +247,14 @@ final class MacPulseViewModel: ObservableObject {
         self.speedTestHistory = speedTestHistoryStore.loadHistory()
         self.latestSpeedTest = self.speedTestHistory.first
         self.launchAtLogin = launchAgentManager.isEnabled()
+        notificationService.onNotificationAction = { [weak self] actionID in
+            guard let self else { return }
+            if actionID == NotificationService.actionOpenSmartClean {
+                self.onOpenSmartCleanFromNotification?()
+            } else if actionID == NotificationService.actionOpenStorage {
+                self.onOpenStorageFromNotification?()
+            }
+        }
         notificationService.configure()
     }
 
@@ -812,6 +838,66 @@ final class MacPulseViewModel: ObservableObject {
         vm.latestSpeedTest = speedSample1
         vm.speedTestHistory = [speedSample1, speedSample2, speedSample3]
 
+        vm.ssdHealth = SSDHealthSnapshot(
+            isAvailable: true,
+            isDetailedNVMe: true,
+            modelName: "APPLE SSD AP0256Z",
+            smartStatusLabel: "Terverifikasi",
+            percentageUsed: 6,
+            healthRemainingPercent: 94,
+            availableSparePercent: 100,
+            temperatureCelsius: 38.5,
+            dataUnitsReadBytes: 18_420_000_000_000,
+            dataUnitsWrittenBytes: 14_260_000_000_000,
+            powerOnHours: 1482,
+            powerCycles: 326,
+            unsafeShutdowns: 3,
+            mediaErrors: 0,
+            criticalWarning: 0,
+            sourceNote: "Dibaca langsung dari IOKit NVMe S.M.A.R.T. UserClient."
+        )
+        vm.hardwareSensors = HardwareSensorsSnapshot(
+            timestamp: now,
+            isAvailable: true,
+            cpuCelsius: 54.2,
+            gpuCelsius: 48.6,
+            ssdCelsius: 38.5,
+            batteryCelsius: 32.8,
+            peakCelsius: 54.2,
+            fans: [
+                FanReadingItem(id: "fan-0", index: 0, currentRPM: 1840, minRPM: 1200, maxRPM: 5800)
+            ],
+            isFanless: false,
+            allReadings: [],
+            sourceNote: "Dibaca real-time dari sensor HID Apple Silicon (14 titik suhu)."
+        )
+        vm.tempHistory = buildPoints([46, 47, 48, 50, 52, 54, 53, 55, 58, 56, 54, 53, 54, 55, 54.2])
+        vm.networkDoctorReport = NetworkDoctorReport(
+            timestamp: now,
+            gatewayIP: "192.168.1.1",
+            gatewayPingMs: 3.4,
+            internetPingMs: 14.2,
+            currentDNSServers: ["192.168.1.1"],
+            dnsBenchmarks: [
+                DNSBenchmarkItem(id: "sys", name: "DNS Sistem (192.168.1.1)", serverIP: nil, latencyMs: 44.0, isCurrentSystem: true, isFastest: false),
+                DNSBenchmarkItem(id: "cf", name: "Cloudflare (1.1.1.1)", serverIP: "1.1.1.1", latencyMs: 12.0, isCurrentSystem: false, isFastest: true),
+                DNSBenchmarkItem(id: "gg", name: "Google (8.8.8.8)", serverIP: "8.8.8.8", latencyMs: 21.0, isCurrentSystem: false, isFastest: false),
+                DNSBenchmarkItem(id: "q9", name: "Quad9 (9.9.9.9)", serverIP: "9.9.9.9", latencyMs: 27.0, isCurrentSystem: false, isFastest: false)
+            ],
+            diagnosisTitle: "DNS Sistem Lebih Lambat dari Alternatif",
+            diagnosisDetail: "DNS saat ini 44 ms vs Cloudflare (1.1.1.1) 12 ms. Ganti DNS ke opsi tercepat atau flush cache.",
+            diagnosisLevel: .warning
+        )
+        vm.updateCheckResult = UpdateCheckResult(
+            checkedAt: now,
+            currentVersion: "5.0.0",
+            latestVersion: "5.0.0",
+            hasUpdate: false,
+            releaseURL: "https://github.com/trisnaadetia/MacPulse/releases",
+            releaseNotes: nil,
+            statusMessage: "MacPulse sudah versi terbaru (v5.0.0)."
+        )
+
         vm.systemJunkGroups = [
             SystemJunkGroup(
                 kind: .browserCaches,
@@ -1050,6 +1136,7 @@ final class MacPulseViewModel: ObservableObject {
     func refreshLiveTelemetry() {
         let currentSettings = settings
         let procLimit = isDesktopWindowOpen ? 40 : 15
+        let ssdTempFallback = ssdHealth?.temperatureCelsius
         workerQueue.async { [weak self] in
             let telemetry = SystemTelemetryService.shared
             let mem = MemoryMonitorService.fetchMemorySnapshot()
@@ -1058,6 +1145,10 @@ final class MacPulseViewModel: ObservableObject {
             let cpu = telemetry.sampleCPU()
             let net = telemetry.sampleNetwork()
             let diskIO = telemetry.sampleDiskIO()
+            let sensors = HardwareSensorsService.fetchSnapshot(
+                batteryFallbackCelsius: batt.temperatureCelsius,
+                ssdFallbackCelsius: ssdTempFallback
+            )
 
             Task { @MainActor in
                 guard let self else { return }
@@ -1068,6 +1159,7 @@ final class MacPulseViewModel: ObservableObject {
                 self.cpuSnapshot = cpu
                 self.networkSnapshot = net
                 self.diskIOSnapshot = diskIO
+                self.hardwareSensors = sensors
                 self.lastLivePoll = now
 
                 self.appendTelemetryPoint(TelemetryPoint(timestamp: now, value: cpu.totalPercent), to: &self.cpuHistory)
@@ -1076,6 +1168,9 @@ final class MacPulseViewModel: ObservableObject {
                 self.appendTelemetryPoint(TelemetryPoint(timestamp: now, value: net.uploadBytesPerSec), to: &self.netUpHistory)
                 self.appendTelemetryPoint(TelemetryPoint(timestamp: now, value: diskIO.readBytesPerSec), to: &self.diskReadHistory)
                 self.appendTelemetryPoint(TelemetryPoint(timestamp: now, value: diskIO.writeBytesPerSec), to: &self.diskWriteHistory)
+                if let temp = sensors.cpuCelsius ?? sensors.peakCelsius {
+                    self.appendTelemetryPoint(TelemetryPoint(timestamp: now, value: temp), to: &self.tempHistory)
+                }
                 if batt.isAvailable {
                     self.appendTelemetryPoint(TelemetryPoint(timestamp: now, value: batt.watts), to: &self.batteryWattHistory)
                     self.appendTelemetryPoint(TelemetryPoint(timestamp: now, value: Double(batt.chargePercent)), to: &self.batteryPercentHistory)
@@ -1141,10 +1236,15 @@ final class MacPulseViewModel: ObservableObject {
         workerQueue.async { [weak self] in
             let scanned = DiskMonitorService.scanTrackedFolders(previousSizes: prevSizes)
             let snap = DiskMonitorService.fetchDiskSnapshot()
+            let ssd = SSDHealthService.fetchSSDHealth()
+            let trashURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".Trash", isDirectory: true)
+            let trashBytes = DiskMonitorService.directoryAllocatedSize(at: trashURL, timeBudget: 1.0).bytes
             Task { @MainActor in
                 guard let self else { return }
                 self.folders = scanned
                 self.diskSnapshot = snap
+                self.ssdHealth = ssd
+                self.trashSizeBytes = trashBytes
                 self.lastDiskCheck = snap.timestamp
                 self.lastFolderScan = Date()
                 self.isScanningFolders = false
@@ -1172,6 +1272,12 @@ final class MacPulseViewModel: ObservableObject {
                 self.notificationService.evaluateStorage(
                     snapshot: snap,
                     folders: scanned,
+                    settings: self.settings,
+                    suppressNonCritical: self.smartContextState.suppressNonCriticalAlerts
+                )
+                self.notificationService.evaluateMaintenanceDigest(
+                    reclaimableBytes: self.totalReclaimableBytes,
+                    trashBytes: trashBytes,
                     settings: self.settings,
                     suppressNonCritical: self.smartContextState.suppressNonCriticalAlerts
                 )
@@ -1783,7 +1889,163 @@ final class MacPulseViewModel: ObservableObject {
             items.append(MenuBarMetricItem(label: "NET", value: compactNetText(total), level: .healthy, isAccent: false))
         }
 
+        if settings.menuBarShowTemp {
+            let tempC = hardwareSensors?.cpuCelsius ?? hardwareSensors?.peakCelsius
+            let tempVal = tempC.map { "\(Int(round($0)))°" } ?? "-"
+            let tempLvl: HealthLevel = (tempC ?? 0) >= 85 ? .critical : ((tempC ?? 0) >= 70 ? .warning : .healthy)
+            items.append(MenuBarMetricItem(label: "SUHU", value: tempVal, level: tempLvl, isAccent: false))
+        }
+
         return items
+    }
+
+    func menuBarSparklineValues() -> [Double] {
+        guard settings.menuBarShowSparkline else { return [] }
+        switch settings.menuBarSparklineSource {
+        case .cpu:
+            return Array(cpuHistory.suffix(16).map(\.value))
+        case .ram:
+            return Array(ramHistory.suffix(16).map(\.value))
+        case .network:
+            let combined = zip(netDownHistory.suffix(16), netUpHistory.suffix(16)).map { $0.value + $1.value }
+            let maxVal = max(100_000.0, combined.max() ?? 100_000.0)
+            return combined.map { ($0 / maxVal) * 100.0 }
+        }
+    }
+
+    // MARK: - v5.0 SSD Health, Network Doctor, Updates, Shortcuts & Report Export
+
+    func refreshSSDHealth() {
+        guard !isScanningSSDHealth else { return }
+        isScanningSSDHealth = true
+        workerQueue.async { [weak self] in
+            let snap = SSDHealthService.fetchSSDHealth()
+            Task { @MainActor in
+                guard let self else { return }
+                self.ssdHealth = snap
+                self.isScanningSSDHealth = false
+            }
+        }
+    }
+
+    func runNetworkDoctor() {
+        guard !isRunningNetworkDoctor else { return }
+        isRunningNetworkDoctor = true
+        workerQueue.async { [weak self] in
+            let report = NetworkInspectorService.runNetworkDoctor()
+            Task { @MainActor in
+                guard let self else { return }
+                self.networkDoctorReport = report
+                self.isRunningNetworkDoctor = false
+                self.showToast("Diagnosis jaringan selesai: \(report.diagnosisTitle)")
+            }
+        }
+    }
+
+    func flushDNSCache() {
+        workerQueue.async { [weak self] in
+            let res = NetworkInspectorService.flushDNSCache()
+            Task { @MainActor in
+                self?.showToast(res.message)
+            }
+        }
+    }
+
+    func checkForUpdates() {
+        guard !isCheckingUpdates else { return }
+        isCheckingUpdates = true
+        let current = appVersionString
+        UpdateCheckerService.checkLatestRelease(currentVersion: current) { [weak self] result in
+            guard let self else { return }
+            self.updateCheckResult = result
+            self.isCheckingUpdates = false
+            self.showToast(result.statusMessage)
+        }
+    }
+
+    func buildCurrentHealthReportMarkdown() -> String {
+        HealthReportService.generateMarkdownReport(
+            appVersion: appVersionString,
+            healthScore: liveHealthScore,
+            overallHealth: overallHealth,
+            disk: diskSnapshot,
+            ssdHealth: ssdHealth,
+            memory: memorySnapshot,
+            cpu: cpuSnapshot,
+            sensors: hardwareSensors,
+            battery: batterySnapshot,
+            folders: folders,
+            topProcesses: topProcesses,
+            speedTest: latestSpeedTest,
+            networkDoctor: networkDoctorReport,
+            anomalies: activeAnomalies,
+            leaks: memoryLeakSuspects
+        )
+    }
+
+    func exportHealthReportToFile() {
+        let md = buildCurrentHealthReportMarkdown()
+        if let savedURL = HealthReportService.saveReportInteractive(markdown: md) {
+            showToast("Laporan disimpan ke \(savedURL.lastPathComponent)")
+        }
+    }
+
+    func copyHealthReportToClipboard() {
+        let md = buildCurrentHealthReportMarkdown()
+        HealthReportService.copyToClipboard(md)
+        showToast("Laporan kesehatan disalin ke Clipboard.")
+    }
+
+    func copyDeepLinkURL(_ urlString: String) {
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(urlString, forType: .string)
+        showToast("Tautan disalin: \(urlString)")
+    }
+
+    func executeDeepLink(_ action: DeepLinkAction) {
+        switch action {
+        case .openOverview:
+            desktopTab = .overview
+        case .openSmartClean:
+            desktopTab = .cleaner
+            cleanerSubTab = .smartClean
+            scanSystemJunk()
+        case .openStorage:
+            desktopTab = .storage
+            desktopStorageSubTab = .explorer
+        case .openSSDHealth:
+            desktopTab = .storage
+            desktopStorageSubTab = .smartHealth
+            refreshSSDHealth()
+        case .openTelemetry:
+            desktopTab = .telemetry
+            refreshNetworkDetails()
+        case .openBattery:
+            desktopTab = .battery
+        case .startAwake(let mins):
+            startAwake(durationMinutes: mins)
+        case .stopAwake:
+            stopAwake(reason: "Keep-Awake dimatikan lewat Shortcuts.")
+        case .startFocus(let mins, let label):
+            selectFocusPreset(label: label, minutes: mins)
+            startOrResumeFocus()
+        case .stopFocus:
+            resetFocus()
+        case .freezeIdle:
+            freezeHeavyIdleApps()
+        case .runSpeedTest:
+            desktopTab = .telemetry
+            runSpeedTest()
+        case .runNetworkDoctor:
+            desktopTab = .telemetry
+            runNetworkDoctor()
+        case .exportReport:
+            exportHealthReportToFile()
+        case .checkUpdates:
+            desktopTab = .settings
+            checkForUpdates()
+        }
     }
 
     func formattedMenuBarTitle() -> String {
