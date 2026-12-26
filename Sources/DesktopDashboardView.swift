@@ -97,7 +97,7 @@ struct DesktopDashboardView: View {
                         Text("MacPulse")
                             .font(.system(size: 15.5, weight: .bold))
                             .foregroundColor(MacPulseTheme.textPrimary)
-                        Text("v5.0")
+                        Text("v6.0")
                             .font(.system(size: 9, weight: .bold))
                             .foregroundColor(.white)
                             .padding(.horizontal, 5.5)
@@ -318,6 +318,15 @@ struct DesktopDashboardView: View {
                     .frame(width: 6.5, height: 6.5)
                     .shadow(color: MacPulseTheme.accentStroke.opacity(0.55), radius: 3)
             }
+        case .privacy:
+            if viewModel.privacyStatus.isCameraActive || viewModel.privacyStatus.isMicrophoneActive {
+                Text("LIVE")
+                    .font(.system(size: 8.5, weight: .bold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1.5)
+                    .background(Capsule().fill(MacPulseTheme.criticalSolidFill))
+            }
         default:
             EmptyView()
         }
@@ -344,6 +353,11 @@ struct DesktopDashboardView: View {
             if viewModel.simulatorsSnapshot == nil { viewModel.scanXcodeSimulators() }
         case .startupAgents:
             if viewModel.launchAgents.isEmpty { viewModel.scanLaunchAgents() }
+        case .privacy:
+            viewModel.refreshIncidentTimeline()
+        case .battery:
+            if viewModel.bluetoothPeripherals.isEmpty { viewModel.refreshBluetoothPeripherals() }
+            if viewModel.hardwarePorts == nil { viewModel.refreshHardwarePorts() }
         default:
             break
         }
@@ -373,6 +387,8 @@ struct DesktopDashboardView: View {
                     desktopFocusTab
                 case .startupAgents:
                     StartupAgentsView(viewModel: viewModel)
+                case .privacy:
+                    desktopPrivacyTab
                 case .settings:
                     desktopSettingsTab
                 }
@@ -1455,8 +1471,11 @@ struct DesktopDashboardView: View {
                     desktopStorageHistorySubView
                 case .smartHealth:
                     ScrollView {
-                        SSDHealthCard(viewModel: viewModel)
-                            .padding(18)
+                        VStack(alignment: .leading, spacing: 14) {
+                            SSDHealthCard(viewModel: viewModel)
+                            SSDSpeedBenchmarkCard(viewModel: viewModel)
+                        }
+                        .padding(18)
                     }
                 }
             }
@@ -1957,6 +1976,8 @@ struct DesktopDashboardView: View {
                 }
 
                 StorageDeltaTimelineCard(viewModel: viewModel)
+
+                APFSSnapshotsAndInstallersCard(viewModel: viewModel)
 
                 storageSnapshotDiffSection
             }
@@ -2897,6 +2918,10 @@ struct DesktopDashboardView: View {
                     }
 
                     BatteryDrainEstimatorCard(viewModel: viewModel)
+
+                    BluetoothBatteryHubCard(viewModel: viewModel)
+
+                    USBAndChargerInspectorCard(viewModel: viewModel)
                 } else {
                     statusStateCard(
                         icon: "bolt.horizontal.circle",
@@ -3122,6 +3147,19 @@ struct DesktopDashboardView: View {
                     .mpCard(padding: 12, cornerRadius: MacPulseTheme.Radius.card)
                 }
                 .frame(maxWidth: .infinity)
+            }
+            .padding(18)
+        }
+    }
+
+    // MARK: - 6b. Privasi, Insiden & WidgetKit
+
+    private var desktopPrivacyTab: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                PrivacyGuardCard(viewModel: viewModel)
+                WidgetPreviewCard(viewModel: viewModel)
+                IncidentTimelineCard(viewModel: viewModel)
             }
             .padding(18)
         }

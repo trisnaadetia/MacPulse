@@ -110,7 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let action = DeepLinkRouter.parse(url) else { continue }
             viewModel.executeDeepLink(action)
             switch action {
-            case .openOverview, .openSmartClean, .openStorage, .openSSDHealth, .openTelemetry, .openBattery, .runSpeedTest, .runNetworkDoctor, .checkUpdates:
+            case .openOverview, .openSmartClean, .openStorage, .openSSDHealth, .openTelemetry, .openBattery, .runSpeedTest, .runNetworkDoctor, .checkUpdates, .openPrivacy, .runDiskBenchmark:
                 openDesktopFromMenu()
             default:
                 break

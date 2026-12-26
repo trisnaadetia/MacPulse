@@ -542,6 +542,12 @@ struct MacPulseSettings: Codable, Equatable {
     var notchHUDAlwaysCompact: Bool = false
     var smartContextProfilesEnabled: Bool = true
     var manualContextProfileOverride: SmartContextProfileKind = .auto
+    var peripheralBatteryAlertsEnabled: Bool = true
+    var peripheralBatteryLowThreshold: Int = 15
+    var autoClearClipboardEnabled: Bool = true
+    var autoClearClipboardSecretsOnly: Bool = true
+    var autoClearClipboardMinutes: Int = 3
+    var thermalIncidentThresholdC: Double = 80.0
 
     init() {}
 
@@ -588,6 +594,12 @@ struct MacPulseSettings: Codable, Equatable {
         notchHUDAlwaysCompact = try c.decodeIfPresent(Bool.self, forKey: .notchHUDAlwaysCompact) ?? false
         smartContextProfilesEnabled = try c.decodeIfPresent(Bool.self, forKey: .smartContextProfilesEnabled) ?? true
         manualContextProfileOverride = try c.decodeIfPresent(SmartContextProfileKind.self, forKey: .manualContextProfileOverride) ?? .auto
+        peripheralBatteryAlertsEnabled = try c.decodeIfPresent(Bool.self, forKey: .peripheralBatteryAlertsEnabled) ?? true
+        peripheralBatteryLowThreshold = try c.decodeIfPresent(Int.self, forKey: .peripheralBatteryLowThreshold) ?? 15
+        autoClearClipboardEnabled = try c.decodeIfPresent(Bool.self, forKey: .autoClearClipboardEnabled) ?? true
+        autoClearClipboardSecretsOnly = try c.decodeIfPresent(Bool.self, forKey: .autoClearClipboardSecretsOnly) ?? true
+        autoClearClipboardMinutes = try c.decodeIfPresent(Int.self, forKey: .autoClearClipboardMinutes) ?? 3
+        thermalIncidentThresholdC = try c.decodeIfPresent(Double.self, forKey: .thermalIncidentThresholdC) ?? 80.0
     }
 
     static let userDefaultsKey = "com.bitcorp.MacPulse.settings"
@@ -720,6 +732,7 @@ enum DesktopTab: String, CaseIterable, Identifiable {
     case developer = "Developer"
     case focus = "Fokus & Awake"
     case startupAgents = "Startup Agents"
+    case privacy = "Privasi & Insiden"
     case settings = "Pengaturan"
 
     var id: String { rawValue }
@@ -730,7 +743,7 @@ enum DesktopTab: String, CaseIterable, Identifiable {
             return .monitoring
         case .cleaner, .developer, .focus:
             return .tools
-        case .startupAgents, .settings:
+        case .startupAgents, .privacy, .settings:
             return .system
         }
     }
@@ -745,6 +758,7 @@ enum DesktopTab: String, CaseIterable, Identifiable {
         case .developer: return "6"
         case .focus: return "7"
         case .startupAgents: return "8"
+        case .privacy: return "0"
         case .settings: return "9"
         }
     }
@@ -759,6 +773,7 @@ enum DesktopTab: String, CaseIterable, Identifiable {
         case .developer: return "terminal.fill"
         case .focus: return "cup.and.saucer.fill"
         case .startupAgents: return "gearshape.2.fill"
+        case .privacy: return "lock.shield.fill"
         case .settings: return "gearshape.fill"
         }
     }
@@ -1528,4 +1543,103 @@ struct UpdateCheckResult: Equatable {
     let releaseURL: String?
     let releaseNotes: String?
     let statusMessage: String
+}
+
+// MARK: - v6.0 Peripheral, Snapshot, Benchmark, Port, Privacy, Incident & Widget Models
+
+struct APFSLocalSnapshotItem: Identifiable, Equatable {
+    let id: String
+    let name: String
+    let dateTag: String?
+    let kindLabel: String
+    let canDelete: Bool
+}
+
+struct StaleInstallerItem: Identifiable, Equatable {
+    let id: String
+    let name: String
+    let path: String
+    let fileExtension: String
+    let sizeBytes: Int64
+    let modifiedAt: Date
+    let ageDays: Int
+    let canMoveToTrash: Bool
+}
+
+struct DiskBenchmarkResult: Codable, Equatable {
+    let timestamp: Date
+    let sampleSizeMB: Int
+    let writeMBps: Double
+    let readMBps: Double
+    let freeDiskPercentAtTest: Double
+    let gradeLabel: String
+    let advisoryNote: String
+}
+
+struct ConnectedPortDevice: Identifiable, Equatable {
+    let id: String
+    let name: String
+    let busType: String
+    let speedLabel: String
+    let vendorName: String
+    let currentLabel: String?
+}
+
+struct HardwarePortsSnapshot: Equatable {
+    let timestamp: Date
+    let devices: [ConnectedPortDevice]
+    let sourceNote: String
+}
+
+struct PrivacyLiveStatus: Equatable {
+    let timestamp: Date
+    let isMicrophoneActive: Bool
+    let isCameraActive: Bool
+    let activeMediaApps: [String]
+    let clipboardCountdownSeconds: Int?
+    let clipboardHasSensitivePattern: Bool
+    let clipboardAutoClearedCount: Int
+}
+
+enum SystemIncidentKind: String, Codable, CaseIterable, Identifiable {
+    case thermal = "Panas"
+    case swap = "Swap"
+    case crash = "Crash"
+
+    var id: String { rawValue }
+}
+
+enum IncidentFilterKind: String, CaseIterable, Identifiable {
+    case all = "Semua"
+    case thermal = "Panas"
+    case swap = "Swap"
+    case crash = "Crash"
+
+    var id: String { rawValue }
+}
+
+struct SystemIncidentItem: Identifiable, Codable, Equatable {
+    let id: String
+    let timestamp: Date
+    let kind: SystemIncidentKind
+    let title: String
+    let detail: String
+    let metricLabel: String
+    let culprits: [String]
+    let logPath: String?
+}
+
+struct MacPulseWidgetPayload: Codable, Equatable {
+    let updatedAt: Date
+    let healthScore: Int
+    let healthLabel: String
+    let healthLevelRaw: String
+    let ssdFreeText: String
+    let ssdUsedPercent: Double
+    let ramUsedPercent: Double
+    let cpuPercent: Double
+    let tempCelsius: Double?
+    let batteryPercent: Int?
+    let batteryCharging: Bool
+    let isAwakeActive: Bool
 }

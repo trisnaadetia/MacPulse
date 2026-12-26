@@ -13,6 +13,7 @@ enum NotificationCategory: String {
     case focus = "macpulse-focus"
     case awakeSafety = "macpulse-awake-safety"
     case maintenance = "macpulse-maintenance"
+    case peripheralBattery = "macpulse-peripheral-battery"
     case test = "macpulse-test"
 }
 
@@ -439,6 +440,42 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
             body: body,
             category: category,
             playSound: shouldPlaySound(isCritical: isCritical, settings: settings)
+        )
+        return true
+    }
+
+    @discardableResult
+    func evaluatePeripheralBatteries(
+        devices: [BluetoothPeripheralBattery],
+        settings: MacPulseSettings,
+        suppressNonCritical: Bool = false,
+        now: Date = Date()
+    ) -> Bool {
+        guard settings.notificationsEnabled && settings.peripheralBatteryAlertsEnabled else { return false }
+        guard let lowDevice = devices.first(where: { $0.isLow(threshold: settings.peripheralBatteryLowThreshold) }),
+              let pct = lowDevice.lowestPercent else {
+            return false
+        }
+
+        let key = "peripheral-\(Self.normalizeProcessKey(lowDevice.name))"
+        let cooldown: TimeInterval = 4 * 3600
+        guard canSendSystemAlert(
+            key: key,
+            cooldown: cooldown,
+            isCritical: false,
+            suppressNonCritical: suppressNonCritical,
+            settings: settings,
+            now: now
+        ) else {
+            return false
+        }
+
+        recordSent(key: key, now: now)
+        sendNotification(
+            title: "Baterai Periferal Rendah: \(lowDevice.name)",
+            body: "Sisa baterai tinggal \(pct)%. Segera isi daya agar koneksi tidak terputus.",
+            category: .peripheralBattery,
+            playSound: shouldPlaySound(isCritical: false, settings: settings)
         )
         return true
     }

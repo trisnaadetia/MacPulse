@@ -164,6 +164,37 @@ final class MacPulseViewModel: ObservableObject {
     @Published var updateCheckResult: UpdateCheckResult? = nil
     @Published var isCheckingUpdates: Bool = false
 
+    // v6.0 Peripherals, Snapshots, Benchmark, USB/TB, Privacy, Incidents & Widgets
+    @Published var bluetoothPeripherals: [BluetoothPeripheralBattery] = []
+    @Published var isScanningPeripherals: Bool = false
+    @Published var apfsLocalSnapshots: [APFSLocalSnapshotItem] = []
+    @Published var staleInstallers: [StaleInstallerItem] = []
+    @Published var isScanningSnapshotsAndInstallers: Bool = false
+    @Published var diskBenchmarkResult: DiskBenchmarkResult? = nil
+    @Published var isRunningDiskBenchmark: Bool = false
+    @Published var diskBenchmarkSizeMB: Int = 128
+    @Published var hardwarePorts: HardwarePortsSnapshot? = nil
+    @Published var isScanningPortsHardware: Bool = false
+    @Published var privacyStatus = PrivacyLiveStatus(
+        timestamp: Date(),
+        isMicrophoneActive: false,
+        isCameraActive: false,
+        activeMediaApps: [],
+        clipboardCountdownSeconds: nil,
+        clipboardHasSensitivePattern: false,
+        clipboardAutoClearedCount: 0
+    )
+    @Published var incidentTimeline: [SystemIncidentItem] = []
+    @Published var incidentFilter: IncidentFilterKind = .all
+    @Published var widgetLastSyncedAt: Date? = nil
+
+    private let clipboardMonitor = ClipboardAutoClearMonitor()
+    private let incidentStore = IncidentTimelineStore()
+    private let widgetSnapshotStore = WidgetSnapshotStore()
+    private var lastPeripheralPollAt: Date? = nil
+    private var lastWidgetSyncAt: Date? = nil
+    private var prevSwapForIncident: Int64 = 0
+
     var onOpenSmartCleanFromNotification: (() -> Void)?
     var onOpenStorageFromNotification: (() -> Void)?
 
@@ -373,6 +404,10 @@ final class MacPulseViewModel: ObservableObject {
                 suppressNonCriticalAlerts: false
             )
         }
+        vm.bluetoothPeripherals = [
+            BluetoothPeripheralBattery(id: "bt-ap", name: "AirPods Pro", kindLabel: "AirPods", symbolName: "airpodspro", mainPercent: nil, leftPercent: 85, rightPercent: 80, casePercent: 62, transportLabel: "Bluetooth"),
+            BluetoothPeripheralBattery(id: "bt-mm", name: "Magic Mouse", kindLabel: "Mouse", symbolName: "magicmouse.fill", mainPercent: 14, leftPercent: nil, rightPercent: nil, casePercent: nil, transportLabel: "Bluetooth")
+        ]
         if tab == .awake {
             vm.isAwakeActive = true
             vm.awakeRemainingSeconds = 2415
@@ -890,13 +925,59 @@ final class MacPulseViewModel: ObservableObject {
         )
         vm.updateCheckResult = UpdateCheckResult(
             checkedAt: now,
-            currentVersion: "5.0.0",
-            latestVersion: "5.0.0",
+            currentVersion: "6.0.0",
+            latestVersion: "6.0.0",
             hasUpdate: false,
             releaseURL: "https://github.com/trisnaadetia/MacPulse/releases",
             releaseNotes: nil,
-            statusMessage: "MacPulse sudah versi terbaru (v5.0.0)."
+            statusMessage: "MacPulse sudah versi terbaru (v6.0.0)."
         )
+
+        vm.bluetoothPeripherals = [
+            BluetoothPeripheralBattery(id: "bt-airpods", name: "AirPods Pro (Gen 2)", kindLabel: "AirPods", symbolName: "airpodspro", mainPercent: nil, leftPercent: 85, rightPercent: 80, casePercent: 62, transportLabel: "Bluetooth"),
+            BluetoothPeripheralBattery(id: "bt-mouse", name: "Magic Mouse", kindLabel: "Mouse", symbolName: "magicmouse.fill", mainPercent: 14, leftPercent: nil, rightPercent: nil, casePercent: nil, transportLabel: "Bluetooth"),
+            BluetoothPeripheralBattery(id: "bt-kbd", name: "Magic Keyboard", kindLabel: "Keyboard", symbolName: "keyboard.fill", mainPercent: 72, leftPercent: nil, rightPercent: nil, casePercent: nil, transportLabel: "Bluetooth")
+        ]
+        vm.apfsLocalSnapshots = [
+            APFSLocalSnapshotItem(id: "tm-1", name: "com.apple.TimeMachine.2026-12-26-091500.local", dateTag: "2026-12-26-091500", kindLabel: "Time Machine Lokal", canDelete: true),
+            APFSLocalSnapshotItem(id: "os-1", name: "com.apple.os.update-5EAEB3CC0279", dateTag: nil, kindLabel: "Snapshot Update macOS (Dilindungi)", canDelete: false)
+        ]
+        vm.staleInstallers = [
+            StaleInstallerItem(id: "inst-1", name: "Docker-4.36.dmg", path: "\(home)/Downloads/Docker-4.36.dmg", fileExtension: "DMG", sizeBytes: 642_000_000, modifiedAt: now.addingTimeInterval(-86400 * 19), ageDays: 19, canMoveToTrash: true),
+            StaleInstallerItem(id: "inst-2", name: "Node-v22-Installer.pkg", path: "\(home)/Downloads/Node-v22-Installer.pkg", fileExtension: "PKG", sizeBytes: 118_500_000, modifiedAt: now.addingTimeInterval(-86400 * 31), ageDays: 31, canMoveToTrash: true)
+        ]
+        vm.diskBenchmarkResult = DiskBenchmarkResult(
+            timestamp: now,
+            sampleSizeMB: 128,
+            writeMBps: 2410.0,
+            readMBps: 2840.0,
+            freeDiskPercentAtTest: 18.4,
+            gradeLabel: "Sangat Cepat",
+            advisoryNote: "Kecepatan sekuensial NVMe sangat baik untuk multitasking berat, kompilasi proyek, dan Swap memori."
+        )
+        vm.hardwarePorts = HardwarePortsSnapshot(
+            timestamp: now,
+            devices: [
+                ConnectedPortDevice(id: "tb-dock", name: "CalDigit TS4 Dock", busType: "Thunderbolt / USB4", speedLabel: "40 Gbps", vendorName: "CalDigit", currentLabel: nil),
+                ConnectedPortDevice(id: "usb-ssd", name: "Samsung T7 Shield", busType: "USB", speedLabel: "10 Gbps", vendorName: "Samsung", currentLabel: "900 mA")
+            ],
+            sourceNote: "Terdeteksi 2 perangkat pada bus USB / Thunderbolt."
+        )
+        vm.privacyStatus = PrivacyLiveStatus(
+            timestamp: now,
+            isMicrophoneActive: true,
+            isCameraActive: false,
+            activeMediaApps: ["Zoom", "Google Chrome"],
+            clipboardCountdownSeconds: 142,
+            clipboardHasSensitivePattern: true,
+            clipboardAutoClearedCount: 2
+        )
+        vm.incidentTimeline = [
+            SystemIncidentItem(id: "inc-1", timestamp: now.addingTimeInterval(-1800), kind: .thermal, title: "Lonjakan Suhu CPU (84 °C)", detail: "Suhu SoC melewati ambang 80 °C saat kompilasi paralel.", metricLabel: "84 °C", culprits: ["swiftc", "Xcode", "Docker"], logPath: nil),
+            SystemIncidentItem(id: "inc-2", timestamp: now.addingTimeInterval(-7200), kind: .swap, title: "Lonjakan Swap SSD (+2,4 GB)", detail: "Swap naik cepat akibat beberapa tab browser & container aktif.", metricLabel: "+2.4 GB", culprits: ["Google Chrome", "Docker Desktop"], logPath: nil),
+            SystemIncidentItem(id: "inc-3", timestamp: now.addingTimeInterval(-19400), kind: .crash, title: "Crash Aplikasi: PreviewHelper", detail: "Tercatat oleh macOS di DiagnosticReports.", metricLabel: "Crash", culprits: ["PreviewHelper"], logPath: "\(home)/Library/Logs/DiagnosticReports/PreviewHelper.ips")
+        ]
+        vm.widgetLastSyncedAt = now
 
         vm.systemJunkGroups = [
             SystemJunkGroup(
@@ -1193,6 +1274,55 @@ final class MacPulseViewModel: ObservableObject {
                 self.evaluateMemoryWatchdog(procs: procs)
                 self.evaluateAnomalies(mem: mem, procs: procs, batt: batt)
                 self.pollLiveNetworkIfNeeded()
+
+                // v6.0 live privacy & incident checks
+                let mediaStatus = PrivacyGuardService.fetchLiveMediaStatus(
+                    countdownSeconds: self.clipboardMonitor.remainingSeconds(at: now),
+                    hasSensitivePattern: self.clipboardMonitor.hasSensitivePattern,
+                    autoClearedCount: self.clipboardMonitor.autoClearedCount
+                )
+                self.privacyStatus = mediaStatus
+
+                let peakTemp = sensors.cpuCelsius ?? sensors.peakCelsius ?? 0
+                if peakTemp >= currentSettings.thermalIncidentThresholdC || mem.thermal == .serious || mem.thermal == .critical {
+                    let topNames = procs.sorted { $0.cpuPercent > $1.cpuPercent }.prefix(3).map(\.name)
+                    if self.incidentStore.recordIncidentIfNeeded(
+                        kind: .thermal,
+                        title: peakTemp > 0 ? String(format: "Lonjakan Suhu CPU (%.0f °C)", peakTemp) : "Tekanan Suhu \(mem.thermal.label)",
+                        detail: "Suhu melewati ambang \(Int(currentSettings.thermalIncidentThresholdC)) °C saat beban aktif.",
+                        metricLabel: peakTemp > 0 ? String(format: "%.0f °C", peakTemp) : mem.thermal.label,
+                        culprits: topNames,
+                        now: now
+                    ) {
+                        self.incidentTimeline = self.incidentStore.loadCombinedTimeline()
+                    }
+                }
+                if self.prevSwapForIncident > 0 && (mem.swapUsedBytes - self.prevSwapForIncident) >= 2_000_000_000 {
+                    let delta = mem.swapUsedBytes - self.prevSwapForIncident
+                    let topNames = procs.prefix(3).map(\.name)
+                    if self.incidentStore.recordIncidentIfNeeded(
+                        kind: .swap,
+                        title: "Lonjakan Swap SSD (+\(ByteFormatting.format(delta)))",
+                        detail: "Swap SSD naik drastis hingga \(ByteFormatting.format(mem.swapUsedBytes)).",
+                        metricLabel: "+\(ByteFormatting.format(delta))",
+                        culprits: topNames,
+                        now: now
+                    ) {
+                        self.incidentTimeline = self.incidentStore.loadCombinedTimeline()
+                    }
+                }
+                if self.prevSwapForIncident == 0 || mem.swapUsedBytes < self.prevSwapForIncident {
+                    self.prevSwapForIncident = mem.swapUsedBytes
+                }
+
+                if self.lastPeripheralPollAt == nil || now.timeIntervalSince(self.lastPeripheralPollAt!) >= 30.0 {
+                    self.lastPeripheralPollAt = now
+                    self.refreshBluetoothPeripherals()
+                }
+                if self.lastWidgetSyncAt == nil || now.timeIntervalSince(self.lastWidgetSyncAt!) >= 60.0 {
+                    self.lastWidgetSyncAt = now
+                    self.syncWidgetSnapshot(reload: true)
+                }
             }
         }
     }
@@ -1281,6 +1411,8 @@ final class MacPulseViewModel: ObservableObject {
                     settings: self.settings,
                     suppressNonCritical: self.smartContextState.suppressNonCriticalAlerts
                 )
+                self.refreshSnapshotsAndInstallers()
+                self.refreshIncidentTimeline()
             }
         }
     }
@@ -1298,6 +1430,24 @@ final class MacPulseViewModel: ObservableObject {
 
         if isAwakeActive {
             checkAwakeBatterySafety()
+        }
+
+        let clip = clipboardMonitor.tick(now: Date(), settings: settings)
+        if clip.didAutoClear {
+            showToast("Clipboard sensitif dibersihkan otomatis.")
+        }
+        if privacyStatus.clipboardCountdownSeconds != clip.countdown ||
+            privacyStatus.clipboardHasSensitivePattern != clip.isSensitive ||
+            privacyStatus.clipboardAutoClearedCount != clipboardMonitor.autoClearedCount {
+            privacyStatus = PrivacyLiveStatus(
+                timestamp: Date(),
+                isMicrophoneActive: privacyStatus.isMicrophoneActive,
+                isCameraActive: privacyStatus.isCameraActive,
+                activeMediaApps: privacyStatus.activeMediaApps,
+                clipboardCountdownSeconds: clip.countdown,
+                clipboardHasSensitivePattern: clip.isSensitive,
+                clipboardAutoClearedCount: clipboardMonitor.autoClearedCount
+            )
         }
 
         if isFocusRunning && !isFocusPaused {
@@ -2045,7 +2195,160 @@ final class MacPulseViewModel: ObservableObject {
         case .checkUpdates:
             desktopTab = .settings
             checkForUpdates()
+        case .openPrivacy:
+            desktopTab = .privacy
+            refreshIncidentTimeline()
+        case .runDiskBenchmark:
+            desktopTab = .storage
+            desktopStorageSubTab = .smartHealth
+            runDiskBenchmark()
+        case .clearClipboard:
+            clearClipboardNow()
         }
+    }
+
+    // MARK: - v6.0 Peripherals, Snapshots, Benchmark, Ports, Privacy, Incidents & Widgets
+
+    func refreshBluetoothPeripherals() {
+        guard !isScanningPeripherals else { return }
+        isScanningPeripherals = true
+        let currentSettings = settings
+        let suppress = smartContextState.suppressNonCriticalAlerts
+        workerQueue.async { [weak self] in
+            let devices = BluetoothBatteryService.fetchConnectedPeripherals()
+            Task { @MainActor in
+                guard let self else { return }
+                self.bluetoothPeripherals = devices
+                self.isScanningPeripherals = false
+                self.notificationService.evaluatePeripheralBatteries(
+                    devices: devices,
+                    settings: currentSettings,
+                    suppressNonCritical: suppress
+                )
+            }
+        }
+    }
+
+    func refreshSnapshotsAndInstallers() {
+        guard !isScanningSnapshotsAndInstallers else { return }
+        isScanningSnapshotsAndInstallers = true
+        workerQueue.async { [weak self] in
+            let snaps = SnapshotAndInstallerService.fetchLocalSnapshots()
+            let installers = SnapshotAndInstallerService.scanStaleInstallers()
+            Task { @MainActor in
+                guard let self else { return }
+                self.apfsLocalSnapshots = snaps
+                self.staleInstallers = installers
+                self.isScanningSnapshotsAndInstallers = false
+            }
+        }
+    }
+
+    func deleteTimeMachineSnapshot(_ item: APFSLocalSnapshotItem) {
+        guard item.canDelete, let tag = item.dateTag else {
+            showToast("Snapshot ini dilindungi macOS dan tidak dapat dihapus.")
+            return
+        }
+        workerQueue.async { [weak self] in
+            let res = SnapshotAndInstallerService.deleteTimeMachineSnapshot(dateTag: tag)
+            Task { @MainActor in
+                guard let self else { return }
+                self.showToast(res.message)
+                self.refreshSnapshotsAndInstallers()
+            }
+        }
+    }
+
+    func runDiskBenchmark() {
+        guard !isRunningDiskBenchmark else { return }
+        let sampleMB = diskBenchmarkSizeMB
+        let freeBytes = diskSnapshot?.rawFreeBytes ?? 0
+        let freePct = diskSnapshot.map { max(0.0, 100.0 - $0.usedPercent) } ?? 0.0
+        isRunningDiskBenchmark = true
+        workerQueue.async { [weak self] in
+            let outcome = DiskBenchmarkService.runSequentialBenchmark(
+                sampleSizeMB: sampleMB,
+                freeDiskBytes: freeBytes,
+                freeDiskPercent: freePct
+            )
+            Task { @MainActor in
+                guard let self else { return }
+                self.isRunningDiskBenchmark = false
+                if let result = outcome.result {
+                    self.diskBenchmarkResult = result
+                    self.showToast(String(format: "Benchmark selesai: Tulis %.0f MB/s · Baca %.0f MB/s", result.writeMBps, result.readMBps))
+                } else {
+                    self.showToast(outcome.errorMessage ?? "Benchmark SSD gagal.")
+                }
+            }
+        }
+    }
+
+    func refreshHardwarePorts() {
+        guard !isScanningPortsHardware else { return }
+        isScanningPortsHardware = true
+        workerQueue.async { [weak self] in
+            let snap = HardwarePortInspectorService.fetchConnectedPorts()
+            Task { @MainActor in
+                guard let self else { return }
+                self.hardwarePorts = snap
+                self.isScanningPortsHardware = false
+            }
+        }
+    }
+
+    func clearClipboardNow() {
+        clipboardMonitor.clearNow()
+        privacyStatus = PrivacyLiveStatus(
+            timestamp: Date(),
+            isMicrophoneActive: privacyStatus.isMicrophoneActive,
+            isCameraActive: privacyStatus.isCameraActive,
+            activeMediaApps: privacyStatus.activeMediaApps,
+            clipboardCountdownSeconds: nil,
+            clipboardHasSensitivePattern: false,
+            clipboardAutoClearedCount: clipboardMonitor.autoClearedCount
+        )
+        showToast("Clipboard telah dikosongkan.")
+    }
+
+    func openPrivacySettings(pane: String) {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    func refreshIncidentTimeline() {
+        let store = incidentStore
+        workerQueue.async { [weak self] in
+            let merged = store.loadCombinedTimeline()
+            Task { @MainActor in
+                self?.incidentTimeline = merged
+            }
+        }
+    }
+
+    func syncWidgetSnapshot(reload: Bool) {
+        let payload = MacPulseWidgetPayload(
+            updatedAt: Date(),
+            healthScore: liveHealthScore,
+            healthLabel: overallHealth.label,
+            healthLevelRaw: overallHealth == .critical ? "critical" : (overallHealth == .warning ? "warning" : "healthy"),
+            ssdFreeText: diskSnapshot.map { compactSSDText($0.rawFreeBytes) } ?? "-",
+            ssdUsedPercent: diskSnapshot?.usedPercent ?? 0,
+            ramUsedPercent: memorySnapshot?.usedPercent ?? 0,
+            cpuPercent: cpuSnapshot?.totalPercent ?? 0,
+            tempCelsius: hardwareSensors?.cpuCelsius ?? hardwareSensors?.peakCelsius,
+            batteryPercent: batterySnapshot?.isAvailable == true ? batterySnapshot?.chargePercent : nil,
+            batteryCharging: batterySnapshot?.isCharging == true,
+            isAwakeActive: isAwakeActive
+        )
+        widgetSnapshotStore.saveAndReload(payload, reloadTimelines: reload)
+        widgetLastSyncedAt = payload.updatedAt
+    }
+
+    func reloadWidgetsNow() {
+        syncWidgetSnapshot(reload: true)
+        showToast("Data Widget Desktop disegarkan.")
     }
 
     func formattedMenuBarTitle() -> String {

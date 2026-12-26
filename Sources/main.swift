@@ -371,11 +371,79 @@ if CommandLine.arguments.contains("--self-test") {
     )
     let healthReportTestPassed = (sampleMD.contains("Laporan Kesehatan MacBook") && sampleMD.contains("S.M.A.R.T.") && !sampleMD.contains("\u{2014}"))
 
+    // v6.0 Self-Tests (Features #1 - #7)
+    let btSampleJSON = """
+    {"SPBluetoothDataType":[{"device_connected":[{"AirPods Pro":{"device_address":"AA:BB:CC:11:22:33","device_batteryLevelLeft":"85%","device_batteryLevelRight":"80%","device_batteryLevelCase":"62%"}},{"Magic Mouse":{"device_address":"DD:EE:FF:44:55:66","device_batteryLevelMain":"12%"}}]}]}
+    """.data(using: .utf8)!
+    let parsedBT = BluetoothBatteryService.parseBluetoothProfilerJSON(btSampleJSON)
+    var btNotifs: [(NotificationCategory, String, String, Bool)] = []
+    let btSvc = NotificationService(persistCooldowns: false) { c, t, b, s in btNotifs.append((c, t, b, s)) }
+    let btAlert1 = btSvc.evaluatePeripheralBatteries(devices: parsedBT, settings: notifSettings, suppressNonCritical: false, now: tBase)
+    let btAlert2 = btSvc.evaluatePeripheralBatteries(devices: parsedBT, settings: notifSettings, suppressNonCritical: false, now: tBase.addingTimeInterval(3600))
+    let bluetoothParserTestPassed = (parsedBT.count == 2 && parsedBT.first(where: { $0.name == "AirPods Pro" })?.leftPercent == 85 && btAlert1 && !btAlert2 && btNotifs.first?.0 == .peripheralBattery)
+
+    let tmOut = """
+    Snapshots for disk /:
+    com.apple.os.update-5EAEB3CC02791853
+    com.apple.TimeMachine.2026-12-26-091500.local
+    """
+    let parsedSnaps = SnapshotAndInstallerService.parseLocalSnapshotsOutput(tmOut)
+    let instDir = tempDir.appendingPathComponent("downloads_test", isDirectory: true)
+    try? FileManager.default.createDirectory(at: instDir, withIntermediateDirectories: true)
+    let fakeDMG = instDir.appendingPathComponent("old-app.dmg")
+    try? Data(repeating: 0xAA, count: 6_000_000).write(to: fakeDMG)
+    try? FileManager.default.setAttributes([.modificationDate: tBase.addingTimeInterval(-86400 * 14)], ofItemAtPath: fakeDMG.path)
+    let foundInst = SnapshotAndInstallerService.scanStaleInstallers(downloadsURL: instDir, minSizeBytes: 5_000_000, staleDays: 7, now: tBase)
+    let apfsSnapshotInstallerTestPassed = (
+        parsedSnaps.contains(where: { $0.canDelete && $0.dateTag == "2026-12-26-091500" })
+        && parsedSnaps.contains(where: { !$0.canDelete && $0.name.contains("os.update") })
+        && !SnapshotAndInstallerService.isValidTimeMachineDateTag("2026-01-01; rm -rf")
+        && foundInst.count == 1
+    )
+
+    let benchDir = tempDir.appendingPathComponent("bench", isDirectory: true)
+    try? FileManager.default.createDirectory(at: benchDir, withIntermediateDirectories: true)
+    let benchOutcome = DiskBenchmarkService.runSequentialBenchmark(sampleSizeMB: 8, freeDiskBytes: 20_000_000_000, freeDiskPercent: 12.0, directory: benchDir)
+    let benchLeftover = (try? FileManager.default.contentsOfDirectory(atPath: benchDir.path)) ?? []
+    let diskBenchmarkTestPassed = (benchOutcome.result != nil && (benchOutcome.result?.writeMBps ?? 0) > 0 && (benchOutcome.result?.readMBps ?? 0) > 0 && benchLeftover.isEmpty && (benchOutcome.result?.advisoryNote.contains("SLC") == true))
+
+    let usbJSON = """
+    {"SPUSBDataType":[{"_name":"USB31Bus","_items":[{"_name":"Samsung T7 Shield","manufacturer":"Samsung","device_speed":"up_to_10gb","bus_power_used":"900"}]}],"SPThunderboltDataType":[{"_name":"Thunderbolt/USB4 Bus 0","_items":[{"device_name_key":"CalDigit TS4","vendor_name_key":"CalDigit","receptacle_1_tag":{"current_speed_key":"40 Gbps"}}]}]}
+    """.data(using: .utf8)!
+    let parsedPorts = HardwarePortInspectorService.parseUSBAndThunderboltJSON(usbData: usbJSON, thunderboltData: usbJSON)
+    let usbPortsParserTestPassed = (parsedPorts.devices.contains(where: { $0.name == "Samsung T7 Shield" && $0.speedLabel == "10 Gbps" }) && parsedPorts.devices.contains(where: { $0.name == "CalDigit TS4" && $0.speedLabel == "40 Gbps" }))
+
+    let secretJWT = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U"
+    let clipMon = ClipboardAutoClearMonitor(initialChangeCount: 0)
+    let clipArmedSecret = clipMon.evaluateSimulatedText(secretJWT, now: tBase, settings: notifSettings)
+    let clipIgnoredNormal = !clipMon.evaluateSimulatedText("Halo selamat malam", now: tBase, settings: notifSettings)
+    let privacyGuardTestPassed = (
+        PrivacyGuardService.looksLikeSensitiveSecret("sk-proj-1234567890abcdefghij")
+        && PrivacyGuardService.looksLikeSensitiveSecret(secretJWT)
+        && PrivacyGuardService.looksLikeSensitiveSecret("-----BEGIN RSA PRIVATE KEY-----\nMIIE...")
+        && !PrivacyGuardService.looksLikeSensitiveSecret("Halo selamat malam")
+        && clipArmedSecret
+        && clipIgnoredNormal
+    )
+
+    let incStore = IncidentTimelineStore(baseDirectory: tempDir.appendingPathComponent("incidents", isDirectory: true))
+    let incRec1 = incStore.recordIncidentIfNeeded(kind: .thermal, title: "Panas 85C", detail: "Tes", metricLabel: "85 °C", culprits: ["swiftc"], now: tBase)
+    let incRec2 = incStore.recordIncidentIfNeeded(kind: .thermal, title: "Panas 86C", detail: "Tes", metricLabel: "86 °C", culprits: ["swiftc"], now: tBase.addingTimeInterval(300))
+    let parsedCrash = IncidentTimelineStore.parseDiagnosticReportFilename("SampleApp-2026-12-26-101500.ips", modifiedAt: tBase, path: "/tmp/SampleApp.ips")
+    let incidentTimelineTestPassed = (incRec1 && !incRec2 && parsedCrash?.kind == .crash && parsedCrash?.culprits.first == "SampleApp")
+
+    let wStore = WidgetSnapshotStore(baseDirectory: tempDir.appendingPathComponent("widget", isDirectory: true))
+    let wPayload = MacPulseWidgetPayload(updatedAt: tBase, healthScore: 88, healthLabel: "Sehat", healthLevelRaw: "healthy", ssdFreeText: "28.5G", ssdUsedPercent: 88.0, ramUsedPercent: 60.0, cpuPercent: 18.0, tempCelsius: 52.0, batteryPercent: 82, batteryCharging: true, isAwakeActive: false)
+    wStore.saveAndReload(wPayload, reloadTimelines: false)
+    let wLoaded = wStore.loadPayload()
+    let widgetAppexURL = Bundle.main.bundleURL.appendingPathComponent("Contents/PlugIns/MacPulseWidgets.appex")
+    let widgetSnapshotStoreTestPassed = (wLoaded?.healthScore == 88 && wLoaded?.ssdFreeText == "28.5G" && FileManager.default.fileExists(atPath: widgetAppexURL.path))
+
     try? FileManager.default.removeItem(at: tempDir)
 
     let elapsed = Date().timeIntervalSince(start)
 
-    print("=== MacPulse v5.0 Self-Test Report ===")
+    print("=== MacPulse v6.0 Self-Test Report ===")
     print(String(format: "Duration: %.2fs", elapsed))
     print("--- Storage & Explorer ---")
     print("Total: \(ByteFormatting.format(disk.totalBytes)), Used: \(ByteFormatting.format(disk.usedBytes)) (\(String(format: "%.2f%%", disk.usedPercent))), Free: \(ByteFormatting.format(disk.rawFreeBytes)), Snapshots: \(disk.apfsSnapshotCount), Folders: \(folders.count), HomeExplorerItems: \(explorerHome.count)")
@@ -405,6 +473,13 @@ if CommandLine.arguments.contains("--self-test") {
     print("UpdateCheckerTestPassed: \(updateCheckerTestPassed)")
     print("DeepLinkRouterTestPassed: \(deepLinkRouterTestPassed)")
     print("HealthReportTestPassed: \(healthReportTestPassed)")
+    print("BluetoothParserTestPassed: \(bluetoothParserTestPassed)")
+    print("APFSSnapshotInstallerTestPassed: \(apfsSnapshotInstallerTestPassed)")
+    print("DiskBenchmarkTestPassed: \(diskBenchmarkTestPassed)")
+    print("USBPortsParserTestPassed: \(usbPortsParserTestPassed)")
+    print("PrivacyGuardTestPassed: \(privacyGuardTestPassed)")
+    print("IncidentTimelineTestPassed: \(incidentTimelineTestPassed)")
+    print("WidgetSnapshotStoreTestPassed: \(widgetSnapshotStoreTestPassed)")
     print("TreemapLayoutValid: \(treemapValid) (tiles: \(treemapTiles.count))")
     print("CleanerScans: dev=\(devCleanup.count), apps=\(installedApps.count), orphans=\(orphanData.count)")
     print("MenuBarTitleSample: \(menuBarPreviewSample)")
@@ -429,7 +504,7 @@ if CommandLine.arguments.contains("--self-test") {
     print("IOPMAssertion create=\(awakeActivated) active=\(awakeWasActive) released=\(!awakeAfterStop)")
     print("History recorded=\(recorded.count) reloaded=\(loaded.count) csv=\(csvExists)")
     print("Focus recorded=\(focusRecs.count) reloaded=\(focusLoaded.count)")
-    if !trashGuardsPassed || !appBundleGuardsPassed || !startupAgentGuardPassed || !killPortGuardPassed || !duplicateFinderTestPassed || !snapshotDiffTestPassed || !browserTestPassed || !systemJunkSafePassed || !photoAnalyzerTestPassed || !storageTimelineTestPassed || !memoryWatchdogTestPassed || !liveNetworkRadarTestPassed || !notchHUDGeometryTestPassed || !smartContextBatteryTestPassed || !contextAwakeNoConflictPassed || !speedTestParserTestPassed || !notificationThrottleTestPassed || !menuBarRendererTestPassed || !ssdHealthParserTestPassed || !hardwareSensorsTestPassed || !networkDoctorParserTestPassed || !menuBarSparklineTestPassed || !maintenanceDigestTestPassed || !updateCheckerTestPassed || !deepLinkRouterTestPassed || !healthReportTestPassed {
+    if !trashGuardsPassed || !appBundleGuardsPassed || !startupAgentGuardPassed || !killPortGuardPassed || !duplicateFinderTestPassed || !snapshotDiffTestPassed || !browserTestPassed || !systemJunkSafePassed || !photoAnalyzerTestPassed || !storageTimelineTestPassed || !memoryWatchdogTestPassed || !liveNetworkRadarTestPassed || !notchHUDGeometryTestPassed || !smartContextBatteryTestPassed || !contextAwakeNoConflictPassed || !speedTestParserTestPassed || !notificationThrottleTestPassed || !menuBarRendererTestPassed || !ssdHealthParserTestPassed || !hardwareSensorsTestPassed || !networkDoctorParserTestPassed || !menuBarSparklineTestPassed || !maintenanceDigestTestPassed || !updateCheckerTestPassed || !deepLinkRouterTestPassed || !healthReportTestPassed || !bluetoothParserTestPassed || !apfsSnapshotInstallerTestPassed || !diskBenchmarkTestPassed || !usbPortsParserTestPassed || !privacyGuardTestPassed || !incidentTimelineTestPassed || !widgetSnapshotStoreTestPassed {
         exit(2)
     }
     exit(0)
@@ -557,7 +632,11 @@ if let idx = CommandLine.arguments.firstIndex(of: "--render-desktop-preview") {
             ("desktop_18_context_profile_dark.png", .focus, .explorer, .list, .devCleanup, true),
             ("desktop_23_ssd_smart_light.png", .storage, .smartHealth, .list, .devCleanup, false),
             ("desktop_24_telemetry_v5_dark.png", .telemetry, .explorer, .list, .devCleanup, true),
-            ("desktop_25_settings_v5_light.png", .settings, .explorer, .list, .devCleanup, false)
+            ("desktop_25_settings_v5_light.png", .settings, .explorer, .list, .devCleanup, false),
+            ("desktop_26_battery_v6_dark.png", .battery, .explorer, .list, .devCleanup, true),
+            ("desktop_27_privacy_incidents_light.png", .privacy, .explorer, .list, .devCleanup, false),
+            ("desktop_28_ssd_benchmark_light.png", .storage, .smartHealth, .list, .devCleanup, false),
+            ("desktop_29_snapshots_installers_dark.png", .storage, .history, .list, .devCleanup, true)
         ]
 
         for spec in specs {

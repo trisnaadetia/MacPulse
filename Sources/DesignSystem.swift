@@ -93,6 +93,7 @@ enum MacPulseTheme {
         case .developer: return dynamic(light: 0xD97706, dark: 0xFBBF24)
         case .focus: return dynamic(light: 0x2563EB, dark: 0x60A5FA)
         case .startupAgents: return dynamic(light: 0x475569, dark: 0x94A3B8)
+        case .privacy: return dynamic(light: 0xE11D48, dark: 0xFB7185)
         case .settings: return dynamic(light: 0x475569, dark: 0x94A3B8)
         }
     }

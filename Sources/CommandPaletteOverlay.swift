@@ -384,6 +384,81 @@ struct CommandPaletteOverlay: View {
 
         list.append(
             CommandPaletteEntry(
+                id: "act-privacy-hub",
+                title: "Buka Privasi, Kamera/Mikrofon & Linimasa Insiden",
+                subtitle: "Pantau mic/kamera aktif, auto-clear clipboard, panas, dan crash",
+                icon: "lock.shield.fill",
+                shortcutHint: "⌘0",
+                action: {
+                    viewModel.desktopTab = .privacy
+                    viewModel.refreshIncidentTimeline()
+                    viewModel.closeCommandPalette()
+                }
+            )
+        )
+
+        list.append(
+            CommandPaletteEntry(
+                id: "act-ssd-benchmark",
+                title: "Jalankan Benchmark Kecepatan SSD (Baca/Tulis)",
+                subtitle: "Ukur MB/s sekuensial NVMe dengan file sementara F_NOCACHE",
+                icon: "gauge.with.dots.needle.67percent",
+                shortcutHint: "⌘2",
+                action: {
+                    viewModel.desktopTab = .storage
+                    viewModel.desktopStorageSubTab = .smartHealth
+                    viewModel.runDiskBenchmark()
+                    viewModel.closeCommandPalette()
+                }
+            )
+        )
+
+        list.append(
+            CommandPaletteEntry(
+                id: "act-bluetooth-hub",
+                title: "Cek Baterai Bluetooth & USB-C / Thunderbolt",
+                subtitle: "AirPods, Magic Mouse/Keyboard, daya charger, dan kecepatan port",
+                icon: "airpodspro",
+                shortcutHint: "⌘4",
+                action: {
+                    viewModel.desktopTab = .battery
+                    viewModel.refreshBluetoothPeripherals()
+                    viewModel.refreshHardwarePorts()
+                    viewModel.closeCommandPalette()
+                }
+            )
+        )
+
+        list.append(
+            CommandPaletteEntry(
+                id: "act-clear-clipboard",
+                title: "Kosongkan Clipboard Sekarang",
+                subtitle: "Hapus segera teks, password, atau API key dari clipboard",
+                icon: "trash.slash",
+                shortcutHint: "",
+                action: {
+                    viewModel.clearClipboardNow()
+                    viewModel.closeCommandPalette()
+                }
+            )
+        )
+
+        list.append(
+            CommandPaletteEntry(
+                id: "act-reload-widgets",
+                title: "Segarkan Widget Desktop MacPulse",
+                subtitle: "Sinkronisasi data terbaru ke MacPulseWidgets.appex",
+                icon: "widget.small",
+                shortcutHint: "",
+                action: {
+                    viewModel.reloadWidgetsNow()
+                    viewModel.closeCommandPalette()
+                }
+            )
+        )
+
+        list.append(
+            CommandPaletteEntry(
                 id: "act-hotspot-mode",
                 title: viewModel.settings.hotspotQuotaModeEnabled ? "Matikan Mode Hotspot (Radar Kuota)" : "Aktifkan Mode Hotspot (Radar Kuota)",
                 subtitle: "Pantau aplikasi latar belakang penyedot kuota internet",

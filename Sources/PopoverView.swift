@@ -1995,6 +1995,8 @@ struct PopoverView: View {
                         .background(RoundedRectangle(cornerRadius: MacPulseTheme.Radius.card, style: .continuous).fill(MacPulseTheme.card))
                         .overlay(RoundedRectangle(cornerRadius: MacPulseTheme.Radius.card, style: .continuous).strokeBorder(MacPulseTheme.border, lineWidth: 1))
 
+                        PopoverBluetoothStrip(viewModel: viewModel)
+
                         Text("Catatan: macOS tidak mengizinkan aplikasi standar memutus daya pengisian di level hardware; MacPulse memberi notifikasi tepat waktu agar Anda bisa mencabut charger.")
                             .font(.system(size: 10))
                             .foregroundColor(MacPulseTheme.textSecondary)

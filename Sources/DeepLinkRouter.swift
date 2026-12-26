@@ -16,6 +16,9 @@ enum DeepLinkAction: Equatable {
     case runNetworkDoctor
     case exportReport
     case checkUpdates
+    case openPrivacy
+    case runDiskBenchmark
+    case clearClipboard
 }
 
 enum DeepLinkRouter {
@@ -27,7 +30,10 @@ enum DeepLinkRouter {
         ("Buka Smart Clean", "Pindai sampah aman & log sistem", "macpulse://smart-clean"),
         ("Bekukan App Idle", "Hentikan sementara proses latar berat", "macpulse://freeze-idle"),
         ("Network Doctor", "Diagnosis Wi-Fi, Gateway & benchmark DNS", "macpulse://network-doctor"),
-        ("Ekspor Laporan Mac", "Simpan snapshot kesehatan ke Markdown", "macpulse://export-report")
+        ("Ekspor Laporan Mac", "Simpan snapshot kesehatan ke Markdown", "macpulse://export-report"),
+        ("Privasi & Insiden", "Cek kamera, mikrofon & riwayat insiden", "macpulse://privacy"),
+        ("Benchmark SSD", "Ukur kecepatan baca/tulis NVMe", "macpulse://disk-benchmark"),
+        ("Kosongkan Clipboard", "Hapus isi clipboard sensitif seketika", "macpulse://clear-clipboard")
     ]
 
     static func parse(_ url: URL) -> DeepLinkAction? {
@@ -85,6 +91,12 @@ enum DeepLinkRouter {
             return .exportReport
         case "check-updates", "updates":
             return .checkUpdates
+        case "privacy", "privasi", "incidents":
+            return .openPrivacy
+        case "disk-benchmark", "benchmark":
+            return .runDiskBenchmark
+        case "clear-clipboard", "clearclipboard":
+            return .clearClipboard
         default:
             return nil
         }
